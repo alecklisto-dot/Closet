@@ -344,6 +344,13 @@ async function formPrenda(prenda, archivo) {
     const cuadro = (hex, nombre) => { const i = p.colores.indexOf(hex); return h('button', { type: 'button', class: 'color', color: hex, 'aria-label': nombre, title: nombre, 'aria-pressed': String(i >= 0), 'data-n': String(i + 1), onclick: () => tocar(hex) }); };
     muestras.replaceChildren(h('h3', {}, 'Color'), h('p', { class: 'nota' }, 'El 1 es el principal. ' + (automatico ? 'Si la foto salió oscura, toca el color real y reemplaza al sugerido.' : 'Toca un color elegido para quitarlo.')),
       ...(sugeridos.length ? [h('p', { class: 'nota' }, 'De la foto'), h('div', { class: 'fila' }, sugeridos.map(x => cuadro(x, 'Sugerido: ' + nombreColor(x))))] : []),
+      boton('Tomar el color de la foto', intentar(async () => {
+        const hex = await gotero(p.foto);
+        if (!hex) return;
+        p.colores = [hex, ...(automatico ? [] : p.colores.filter(c => c !== hex))].slice(0, 3); automatico = false;
+        if (!sugeridos.includes(hex)) sugeridos = [...sugeridos, hex];
+        pintarColores();
+      })),
       h('p', { class: 'nota' }, 'Lista'), h('div', { class: 'fila' }, COLORES.map(c => cuadro(c.hex, mayus(c.nombre)))),
       h('p', {}, p.colores.length ? 'Elegido: ' + lista(p.colores.map(nombreColor)) + '.' : 'Elige al menos un color.'));
     listo.disabled = !p.tipo || !p.colores.length;
@@ -377,6 +384,46 @@ async function formPrenda(prenda, archivo) {
     nueva && h('label', { class: 'casilla' }, casilla, 'La llevo puesta hoy'),
     h('div', { class: 'pila' }, listo, (nueva || prenda.pendiente) && boton('Completar después', guardar(true), 'ancho'), prenda?.pendiente && botonBorrar(prenda, s.cerrar)));
 }
+
+// Gotero: devuelve el color del punto que elijas en la foto, o null si cierras.
+const gotero = async foto => {
+  const b = await createImageBitmap(foto), w = b.width, a = b.height, c = h('canvas', { width: w, height: a, class: 'gotero', tabindex: '0', role: 'img', 'aria-label': 'Foto de la prenda. Toca o arrastra para elegir un color; con teclado, usa las flechas.' });
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(b, 0, 0);
+  const datos = x.getImageData(0, 0, w, a).data;
+  const LUPA = 15, lupa = h('canvas', { width: LUPA, height: LUPA, class: 'lupa', 'aria-hidden': 'true' }), xl = lupa.getContext('2d');
+  const muestra = h('span', { class: 'color' }), nombre = h('p', { role: 'status' });
+  const mira = h('span', { class: 'mira' });
+  return new Promise(si => {
+    let r = null, elegido = null, px = w / 2 | 0, py = a / 2 | 0;
+    const s = hoja('Tomar el color', { alCerrar: () => si(r) });
+    const usar = boton('Usar este color', () => { r = elegido; s.cerrar(); }, 'fuerte ancho');
+    const leer = (nx, ny) => {
+      px = Math.min(w - 1, Math.max(0, Math.round(nx))); py = Math.min(a - 1, Math.max(0, Math.round(ny)));
+      // Promedio de 5x5 contra el ruido de la cámara, solo con lo parecido al centro: en una raya no mezcla los dos colores.
+      const t = [0, 0, 0], m = (py * w + px) * 4; let n = 0;
+      for (let j = Math.max(0, py - 2); j <= Math.min(a - 1, py + 2); j++) for (let i = Math.max(0, px - 2); i <= Math.min(w - 1, px + 2); i++) {
+        const k = (j * w + i) * 4;
+        if (datos[m + 3] > 200 && datos[k + 3] > 200 && Math.hypot(datos[k] - datos[m], datos[k + 1] - datos[m + 1], datos[k + 2] - datos[m + 2]) < 45) { n++; for (let q = 0; q < 3; q++) t[q] += datos[k + q]; }
+      }
+      elegido = n ? '#' + t.map(v => Math.round(v / n).toString(16).padStart(2, '0')).join('') : null;
+      xl.clearRect(0, 0, LUPA, LUPA); xl.drawImage(b, px - (LUPA >> 1), py - (LUPA >> 1), LUPA, LUPA, 0, 0, LUPA, LUPA);
+      mira.style.left = (px + .5) / w * 100 + '%'; mira.style.top = (py + .5) / a * 100 + '%';
+      muestra.style.background = elegido ?? 'transparent';
+      nombre.textContent = elegido ? mayus(nombreColor(elegido)) : 'Ahí no hay prenda. Toca sobre la tela.';
+      usar.disabled = !elegido;
+    };
+    const punto = ev => { const m = c.getBoundingClientRect(); leer((ev.clientX - m.left) / m.width * w, (ev.clientY - m.top) / m.height * a); };
+    let baja = false;
+    c.addEventListener('pointerdown', ev => { baja = true; c.setPointerCapture(ev.pointerId); punto(ev); });
+    c.addEventListener('pointermove', ev => baja && punto(ev));
+    for (const t of ['pointerup', 'pointercancel']) c.addEventListener(t, () => baja = false);
+    c.addEventListener('keydown', ev => { const d = { ArrowLeft: [-4, 0], ArrowRight: [4, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[ev.key]; if (d) { ev.preventDefault(); leer(px + d[0], py + d[1]); } });
+    s.poner(h('p', {}, 'Toca la prenda o arrastra el dedo. La lupa muestra el punto exacto.'),
+      h('div', { class: 'lectura' }, lupa, muestra, nombre), h('div', { class: 'lienzo-gotero' }, c, mira), usar);
+    leer(px, py);
+  });
+};
 
 const aBlob = c => new Promise(si => c.toBlob(si, 'image/webp', .85));
 async function girarFoto(foto) {
