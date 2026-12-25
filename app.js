@@ -30,14 +30,41 @@ const boton = (texto, onclick, clase = '', mas = {}) => h('button', { type: 'but
 const urls = new WeakMap();
 const url = blob => { if (!urls.has(blob)) urls.set(blob, URL.createObjectURL(blob)); return urls.get(blob); };
 
+// ---------- Sonidos y tema ----------
+
+const VOLUMEN = { toque: .25, foto: .5, listo: .45, brillo: .55, error: .4 };
+let audio;
+const clips = {};
+async function sonido(cual) {
+  if (!cual || localStorage.sonido === 'no') return;
+  try {
+    audio ??= new AudioContext();
+    if (audio.state === 'suspended') await audio.resume();
+    clips[cual] ??= fetch(`sonidos/${cual}.mp3`).then(r => r.arrayBuffer()).then(b => audio.decodeAudioData(b));
+    const f = audio.createBufferSource(), g = audio.createGain();
+    f.buffer = await clips[cual]; g.gain.value = VOLUMEN[cual];
+    f.connect(g).connect(audio.destination); f.start();
+  } catch (err) { delete clips[cual]; console.warn('Sonido no disponible', err); }
+}
+document.addEventListener('click', ev => ev.target.closest('button, a, select, input') && sonido('toque'), true);
+
+function aplicarTema() {
+  const t = localStorage.tema ?? 'auto';
+  document.documentElement.dataset.tema = t;
+  const oscuro = t === 'oscuro' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  $('meta[name=theme-color]').content = oscuro ? '#161616' : '#ffffff';
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', aplicarTema);
+
 let reloj;
-function avisar(texto) {
+function avisar(texto, son = 'listo') {
+  sonido(son);
   // Un <dialog> abierto tapa lo de afuera: el aviso se muda adentro.
   ([...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body).append($('#aviso'));
   $('#aviso').textContent = texto; $('#aviso').classList.add('ver');
   clearTimeout(reloj); reloj = setTimeout(() => $('#aviso').classList.remove('ver'), 3500);
 }
-const intentar = fn => async (...a) => { try { return await fn(...a); } catch (err) { console.error(err); avisar(err.name === 'QuotaExceededError' ? 'No hay espacio en el celular para guardar. Libera espacio e intenta otra vez.' : 'No se pudo completar: ' + err.message); } };
+const intentar = fn => async (...a) => { try { return await fn(...a); } catch (err) { console.error(err); avisar(err.name === 'QuotaExceededError' ? 'No hay espacio en el celular para guardar. Libera espacio e intenta otra vez.' : 'No se pudo completar: ' + err.message, 'error'); } };
 
 function hoja(titulo, { corto = false, alCerrar } = {}) {
   const cuerpo = h('div');
@@ -97,13 +124,14 @@ function tarjeta(o, { alCambiar, alUsar }) {
       else if (l !== 'capa') mesa.append(h('div', { class: 'pieza vacia ' + l }, 'Falta: ' + NOMBRE_LUGAR[l]));
     }
     const piezas = piezasDe(o);
-    t.replaceChildren(mesa,
+    t.replaceChildren(...[mesa,
       h('div', { class: 'muestras' }, piezas.map(p => h('div', { class: 'muestra' }, h('i', { color: p.colores[0] }), mayus(describir(p))))),
       ...o.avisos.map(a => h('p', { class: 'alerta' }, `${mayus(describir(buscar(a.id)))} descansa hasta el ${corta(a.hasta)}.`)),
       ...(o.notas ?? []).map(notaRef),
+      o.complementos.length > 0 && h('ul', { class: 'complementos', 'aria-label': 'Complementos' }, o.complementos.map(c => h('li', {}, h('i', { color: c.hex }), h('span', {}, h('b', {}, `${c.que} ${c.color}`), h('small', {}, mayus(c.porque) + '.'))))),
       h('p', { class: 'nota' }, 'Accesorio: ' + o.accesorio + '.'),
       boton('Me lo pongo', intentar(async () => { if (await ponerse(piezas)) alUsar?.(); }), 'fuerte ancho'),
-      o.piezas.arriba && !o.piezas.capa && h('button', { type: 'button', class: 'enlace', onclick: () => elegirPieza(o, 'capa', n => { o = n; alCambiar?.(n); pintarT(); }) }, 'Agregar una capa encima') || '');
+      o.piezas.arriba && !o.piezas.capa && h('button', { type: 'button', class: 'enlace', onclick: () => elegirPieza(o, 'capa', n => { o = n; alCambiar?.(n); pintarT(); }) }, 'Agregar una capa encima')].filter(Boolean));
   };
   pintarT();
   return t;
@@ -138,15 +166,28 @@ async function ponerse(piezas) {
   }
   await guardarDia(f, ids);
   e.masIdeas = false;
-  await cambio(); scrollTo(0, 0); avisar('Anotado en el calendario de hoy.');
+  await cambio(); scrollTo(0, 0); avisar('Anotado en el calendario de hoy.', 'brillo');
   return true;
 }
 
 function generar() {
   const r = armar({ ...ctx(), vistos: e.vistos });
-  if (!r.outfits.length && e.vistos.size) { e.vistos.clear(); Object.assign(r, armar(ctx())); avisar('Ya viste todas las combinaciones. Empezamos otra vez.'); }
+  if (!r.outfits.length && e.vistos.size) { e.vistos.clear(); Object.assign(r, armar(ctx())); avisar('Ya viste todas las combinaciones. Empezamos otra vez.', null); }
   r.outfits.forEach(o => e.vistos.add(claveDe(o)));
   e.outfits = r.outfits; e.falta = r.falta;
+}
+
+// ---------- Mimimi ----------
+
+const FRASES = ['Hoy te ves bien. Con esto, mejor.', 'La belleza también es constancia: por eso no repites camiseta.', '¿Dudas entre dos? Elige con el que camines más derecho.', 'Cuida los zapatos. Todo el mundo los mira.', 'Lo simple, bien puesto, siempre gana.', 'Tres opciones y las tres te quedan. Naturalmente.'];
+let frase = Math.floor(Date.now() / 864e5);
+// Gestos: normal, guino, feliz, piensa.
+const mimimi = gesto => h('img', { src: `mimimi/${gesto}.webp`, alt: '' });
+function dice(texto, gesto = 'normal') {
+  const globo = h('p', {}, texto), cara = h('button', { type: 'button', 'aria-label': 'Mimimi. Toca para que diga otra cosa.', onclick: () => {
+    globo.textContent = FRASES[++frase % FRASES.length]; cara.replaceChildren(mimimi(frase % 2 ? 'guino' : 'feliz')); sonido('brillo');
+  } }, mimimi(gesto));
+  return h('div', { class: 'dice' }, cara, globo);
 }
 
 const vistas = {
@@ -154,19 +195,20 @@ const vistas = {
     if (!e.outfits) generar();
     const usado = usoDe(hoy()), t = e.tiempo;
     const vestido = !e.masIdeas && ['arriba', 'abajo', 'pies'].every(l => usado.some(p => TIPOS[p.tipo]?.lugar === l));
-    if (vestido) return [cabeza(mayus(fechaBonita(hoy()))), h('div', { class: 'bloque pila' }, h('h2', {}, 'Hoy llevas'), h('div', { class: 'rejilla' }, usado.map(p => mini(p, () => verPrenda(p)))), boton('Corregir', () => editarDia(hoy()), 'ancho'), boton('Ver otras ideas para hoy', () => { e.masIdeas = true; pintar(); }, 'ancho'))];
+    if (vestido) return [cabeza(mayus(fechaBonita(hoy()))), h('div', { class: 'bloque pila' }, dice('Así se sale a la calle. ¡Naturalmente!', 'feliz'), h('h2', {}, 'Hoy llevas'), h('div', { class: 'rejilla' }, usado.map(p => mini(p, () => verPrenda(p)))), boton('Corregir', () => editarDia(hoy()), 'ancho'), boton('Ver otras ideas para hoy', () => { e.masIdeas = true; pintar(); }, 'ancho'))];
     const otra = fn => v => { fn(v); e.outfits = null; e.vistos.clear(); pintar(); };
     const hay = activas(e.prendas).length;
     return [
       cabeza(mayus(fechaBonita(hoy()))),
       h('div', { class: 'bloque pila' },
+        !hay ? dice('Toda belleza empieza por algo. Muéstrame tu primera prenda.') : e.falta.length ? dice('Todavía no me alcanza para un look completo, pero vamos bien.', 'piensa') : dice(FRASES[frase % FRASES.length], 'guino'),
         usado.length > 0 && h('div', { class: 'pila' }, h('h3', {}, 'Hoy llevas'), h('div', { class: 'minis' }, usado.map(p => mini(p, () => verPrenda(p)))), h('button', { type: 'button', class: 'enlace', onclick: () => editarDia(hoy()) }, 'Corregir')),
         chips('', OCASIONES, e.ocasion, otra(v => e.ocasion = v)),
         chips('', CLIMAS, clima(), otra(v => e.clima = v)),
         t ? h('p', { class: 'nota' }, `Sensación de ${t.min}° a ${t.max}° hoy${t.lluvia >= 50 ? `, con ${t.lluvia} % de probabilidad de lluvia` : ''}.`)
           : h('button', { type: 'button', class: 'enlace', onclick: intentar(pedirUbicacion) }, 'Usar el clima de donde estoy'),
         hay > 0 && e.falta.length > 0 && h('p', { class: 'alerta' }, `Para ${e.ocasion} con este clima te falta: ${lista(e.falta.map(l => NOMBRE_LUGAR[l]))}.`),
-        !hay && h('div', { class: 'pila' }, h('h2', {}, 'Empieza con lo que llevas puesto hoy'), h('p', {}, 'Registra una prenda de arriba, un pantalón y unos zapatos, y aquí te saldrán outfits.'), boton('Registrar una prenda', nuevaPrenda, 'fuerte ancho')),
+        !hay && h('div', { class: 'pila' }, h('h2', {}, 'Empieza con lo que llevas puesto hoy'), h('p', {}, 'Registra una prenda de arriba, un pantalón y unos zapatos, y aquí te saldrán outfits.'), boton('Registrar una prenda', () => nuevaPrenda(), 'fuerte ancho')),
         clima() === 'frio' && e.outfits.some(o => o.piezas.arriba && TIPOS[o.piezas.arriba.tipo].nivel < 2 && !o.piezas.capa) && h('p', { class: 'alerta' }, 'Hace frío y no tienes nada abrigado para ponerte encima.')),
       e.outfits.length > 0 && h('div', { class: 'pila', style: 'margin-top:14px' },
         h('div', { class: 'carril', tabindex: '0', role: 'region', 'aria-label': 'Outfits sugeridos' }, e.outfits.map((o, i) => tarjeta(o, { alCambiar: n => e.outfits[i] = n }))),
@@ -181,7 +223,7 @@ const vistas = {
     return [
       cabeza('Clóset'),
       h('div', { class: 'bloque pila' },
-        boton('Registrar una prenda', nuevaPrenda, 'fuerte ancho'),
+        boton('Registrar una prenda', () => nuevaPrenda(), 'fuerte ancho'),
         e.prendas.length > 0 && chips('', F.filter(([v]) => !['pendiente', 'archivada'].includes(v) || v === e.filtro || e.prendas.some(p => p[v])), e.filtro, v => { e.filtro = v; pintar(); }),
         ps.length ? h('div', { class: 'rejilla' }, ps.map(p => mini(p, () => p.pendiente ? formPrenda(p) : verPrenda(p))))
           : h('p', {}, e.prendas.length ? 'No hay prendas aquí.' : 'Todavía no hay ropa. Cada vez que te pongas algo nuevo, tómale una foto y queda guardado.')),
@@ -233,10 +275,11 @@ function elegirArchivo(listo, camara = false) {
   i.click();
 }
 
-function nuevaPrenda() {
-  const s = hoja('Registrar una prenda', { corto: true });
-  const ir = f => { s.cerrar(); formPrenda(null, f); };
-  s.poner(h('p', {}, 'Extiéndela sola, con buena luz, sin taparla con tu sombra y dejando un poco de espacio alrededor.'),
+// Con una prenda ya guardada, solo le cambia la foto y conserva sus datos e historial.
+function nuevaPrenda(prenda = null) {
+  const s = hoja(prenda ? 'Cambiar la foto' : 'Registrar una prenda', { corto: true });
+  const ir = f => { s.cerrar(); sonido('foto'); formPrenda(prenda, f); };
+  s.poner(h('p', {}, 'Extiéndela sola, con buena luz, sin taparla con tu sombra. Deja espacio por los cuatro lados: si toca la orilla de la foto, el recorte la muerde.'),
     h('div', { class: 'pila' }, boton('Tomar foto', () => elegirArchivo(ir, true), 'fuerte ancho'), boton('Elegir de la galería', () => elegirArchivo(ir), 'ancho')));
 }
 
@@ -265,20 +308,21 @@ function recortar(foto, alAvanzar) {
 async function formPrenda(prenda, archivo) {
   const nueva = !prenda, s = hoja(nueva ? 'Prenda nueva' : prenda.pendiente ? 'Completar prenda' : 'Editar prenda');
   const p = nueva ? { id: crypto.randomUUID(), creada: Date.now(), colores: [], estampado: false, corte: 'normal', ocasion: 'casual', clima: 'cualquiera', archivada: false } : structuredClone(prenda);
-  let sugeridos = p.sugeridos ?? p.colores, corte = {};
-  if (nueva) {
+  let sugeridos = p.sugeridos ?? p.colores, corte = {}, automatico = nueva || !!prenda.pendiente; // automatico: el color lo puso la app, no tú
+  if (archivo) {
     const barra = h('progress', { max: '1' }), texto = h('p', {}, 'Preparando la foto…');
-    s.poner(h('div', { class: 'previa' }, h('img', { src: URL.createObjectURL(archivo), alt: 'Tu foto' })), texto, barra);
+    s.poner(h('div', { class: 'previa' }, h('img', { src: URL.createObjectURL(archivo), alt: 'Tu foto' })), dice('Dame un momento. La perfección toma su tiempo.', 'piensa'), texto, barra);
     corte = await recortar(archivo, v => {
       if (v === null) { texto.textContent = 'Recortando…'; barra.removeAttribute('value'); }
       else { texto.textContent = 'Preparando el recorte. La primera vez descarga 59 MB; después queda guardado.'; barra.value = v; }
     });
     if (!s.cuerpo.isConnected) return;
-    if (!corte.entera) { s.poner(h('p', {}, 'No se pudo abrir esa foto. Prueba con otra en JPG o PNG.'), boton('Elegir otra foto', () => { s.cerrar(); nuevaPrenda(); }, 'fuerte ancho')); return; }
+    if (!corte.entera) { s.poner(h('p', {}, 'No se pudo abrir esa foto. Prueba con otra en JPG o PNG.'), boton('Elegir otra foto', () => { s.cerrar(); nuevaPrenda(prenda); }, 'fuerte ancho')); return; }
     p.foto = corte.recorte ?? corte.entera;
-    sugeridos = (corte.colores ?? []).map(c => c.hex);
-    if (sugeridos.length) p.colores = [sugeridos[0]];
+    sugeridos = [...new Set([...p.colores, ...(corte.colores ?? []).map(c => c.hex)])]; // los ya elegidos siguen a la vista para poder quitarlos
+    if (sugeridos.length && !p.colores.length) p.colores = [sugeridos[0]];
     p.sugeridos = sugeridos;
+    sonido(corte.recorte ? 'listo' : 'error');
   }
 
   const img = h('img', { src: url(p.foto), alt: 'Prenda' }), form = h('div', { class: 'pila', style: 'gap:22px' });
@@ -295,9 +339,9 @@ async function formPrenda(prenda, archivo) {
   const muestras = h('div', { class: 'pila' });
 
   const pintarColores = () => {
-    const tocar = hex => { p.colores = p.colores.includes(hex) ? p.colores.filter(c => c !== hex) : [...p.colores, hex].slice(-3); pintarColores(); };
+    const tocar = hex => { if (automatico && !p.colores.includes(hex)) p.colores = []; automatico = false; p.colores = p.colores.includes(hex) ? p.colores.filter(c => c !== hex) : [...p.colores, hex].slice(-3); pintarColores(); };
     const cuadro = (hex, nombre) => { const i = p.colores.indexOf(hex); return h('button', { type: 'button', class: 'color', color: hex, 'aria-label': nombre, title: nombre, 'aria-pressed': String(i >= 0), 'data-n': String(i + 1), onclick: () => tocar(hex) }); };
-    muestras.replaceChildren(h('h3', {}, 'Color'), h('p', { class: 'nota' }, 'El 1 es el principal. Si la foto salió oscura, quita el sugerido y elige el color real.'),
+    muestras.replaceChildren(h('h3', {}, 'Color'), h('p', { class: 'nota' }, 'El 1 es el principal. ' + (automatico ? 'Si la foto salió oscura, toca el color real y reemplaza al sugerido.' : 'Toca un color elegido para quitarlo.')),
       ...(sugeridos.length ? [h('p', { class: 'nota' }, 'De la foto'), h('div', { class: 'fila' }, sugeridos.map(x => cuadro(x, 'Sugerido: ' + nombreColor(x))))] : []),
       h('p', { class: 'nota' }, 'Lista'), h('div', { class: 'fila' }, COLORES.map(c => cuadro(c.hex, mayus(c.nombre)))),
       h('p', {}, p.colores.length ? 'Elegido: ' + lista(p.colores.map(nombreColor)) + '.' : 'Elige al menos un color.'));
@@ -316,15 +360,75 @@ async function formPrenda(prenda, archivo) {
     pintarColores();
   };
   pintarForm();
+  const opciones = h('div'), antes = {};
+  const mostrar = f => { p.foto = f; img.src = url(f); Object.assign(antes, corte); };
+  const pintarOpciones = () => opciones.replaceChildren(...(corte.recorte ? [chips('', [[true, 'Usar el recorte'], [false, 'Usar la foto entera']], p.foto === corte.recorte, v => mostrar(v ? corte.recorte : corte.entera))] : []));
+  mostrar(p.foto); pintarOpciones();
   s.poner(
     h('div', { class: 'previa' }, img),
-    nueva && corte.recorte && chips('', [[true, 'Usar el recorte'], [false, 'Usar la foto entera']], true, v => { p.foto = v ? corte.recorte : corte.entera; img.src = url(p.foto); }),
-    nueva && corte.error && h('p', { class: 'alerta' }, `${corte.error}. Puedes guardar la foto entera o tomar otra.`),
-    nueva && h('button', { type: 'button', class: 'enlace', onclick: () => { s.cerrar(); nuevaPrenda(); } }, 'Repetir la foto'),
+    opciones,
+    corte.error && h('p', { class: 'alerta' }, `${corte.error}. Puedes guardar la foto entera, marcar la prenda con Retocar o tomar otra.`),
+    h('div', { class: 'fila' },
+      archivo && boton('Retocar', async () => { const n = await retocar(corte); if (n) { Object.assign(corte, n); mostrar(corte.recorte); pintarOpciones(); } }),
+      boton('Girar', intentar(async () => { const f = p.foto; if (corte.entera) await girarCorte(corte); mostrar(f === antes.recorte ? corte.recorte : f === antes.entera ? corte.entera : await girarFoto(f)); pintarOpciones(); })),
+      boton(archivo ? 'Repetir la foto' : 'Cambiar la foto', () => { s.cerrar(); nuevaPrenda(prenda); })),
     form,
     nueva && h('label', { class: 'casilla' }, casilla, 'La llevo puesta hoy'),
     h('div', { class: 'pila' }, listo, (nueva || prenda.pendiente) && boton('Completar después', guardar(true), 'ancho')));
 }
+
+const aBlob = c => new Promise(si => c.toBlob(si, 'image/webp', .85));
+async function girarFoto(foto) {
+  const b = await createImageBitmap(foto), c = h('canvas', { width: b.height, height: b.width }), x = c.getContext('2d');
+  x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(b, 0, 0);
+  return aBlob(c);
+}
+async function girarCorte(corte) {
+  if (corte.recorte) {
+    const [e, r] = await Promise.all([corte.entera, corte.recorte].map(f => createImageBitmap(f)));
+    corte.lugar = [e.height - corte.lugar[1] - r.height, corte.lugar[0]];
+    corte.recorte = await girarFoto(corte.recorte);
+  }
+  corte.entera = await girarFoto(corte.entera);
+}
+
+// Pincel para devolver lo que el recorte se comió o borrar lo que sobró. Devuelve { recorte, lugar } o null.
+const retocar = ({ entera, recorte, lugar }) => new Promise(async si => {
+  let r = null, modo = 'destination-out', previo = null;
+  const s = hoja('Retocar el recorte', { alCerrar: () => si(r) });
+  const foto = await createImageBitmap(entera), w = foto.width, a = foto.height;
+  const nuevo = () => { const c = h('canvas', { width: w, height: a }); return [c, c.getContext('2d', { willReadFrequently: true })]; };
+  const [vista, xv] = nuevo(), [mascara, xm] = nuevo(), [capa, xc] = nuevo(), pasos = [];
+  if (recorte) xm.drawImage(await createImageBitmap(recorte), ...lugar);
+  const pintar = () => {
+    xc.globalCompositeOperation = 'copy'; xc.drawImage(mascara, 0, 0);
+    xc.globalCompositeOperation = 'source-in'; xc.drawImage(foto, 0, 0);
+    xv.clearRect(0, 0, w, a); xv.globalAlpha = .28; xv.drawImage(foto, 0, 0); xv.globalAlpha = 1; xv.drawImage(capa, 0, 0);
+  };
+  const grosor = h('input', { type: 'range', min: '8', max: '120', value: '36', 'aria-label': 'Tamaño del pincel' });
+  const punto = ev => { const b = vista.getBoundingClientRect(); return [(ev.clientX - b.left) / b.width * w, (ev.clientY - b.top) / b.height * a]; };
+  const trazo = ev => {
+    const p = punto(ev);
+    xm.globalCompositeOperation = modo; xm.lineCap = 'round'; xm.lineWidth = +grosor.value;
+    xm.beginPath(); xm.moveTo(...previo); xm.lineTo(p[0] + .01, p[1]); xm.stroke(); previo = p; pintar();
+  };
+  vista.className = 'retoque'; vista.setAttribute('aria-label', 'Prenda. Pinta con el dedo.');
+  vista.addEventListener('pointerdown', ev => { vista.setPointerCapture(ev.pointerId); if (pasos.push(xm.getImageData(0, 0, w, a)) > 8) pasos.shift(); previo = punto(ev); trazo(ev); });
+  vista.addEventListener('pointermove', ev => previo && trazo(ev));
+  for (const t of ['pointerup', 'pointercancel']) vista.addEventListener(t, () => previo = null);
+  if (!recorte) modo = 'source-over';
+  pintar();
+  s.poner(h('p', {}, 'Lo pálido queda fuera del recorte. Pinta con el dedo.'),
+    chips('', [['source-over', 'Devolver'], ['destination-out', 'Borrar']], modo, v => modo = v),
+    h('label', { class: 'pila' }, 'Tamaño del pincel', grosor), vista,
+    h('div', { class: 'pila' }, boton('Usar este recorte', async () => {
+      const d = xm.getImageData(0, 0, w, a).data; let x0 = w, y0 = a, x1 = -1, y1 = -1;
+      for (let i = 0; i < w * a; i++) if (d[i * 4 + 3] > 127) { const x = i % w, y = i / w | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      if (x1 < 0) return avisar('No queda nada de la prenda. Devuelve alguna parte.', 'error');
+      const c = h('canvas', { width: x1 - x0 + 1, height: y1 - y0 + 1 }); c.getContext('2d').drawImage(capa, -x0, -y0);
+      r = { recorte: await aBlob(c), lugar: [x0, y0] }; s.cerrar();
+    }, 'fuerte ancho'), boton('Deshacer', () => { const p = pasos.pop(); if (p) { xm.putImageData(p, 0, 0); pintar(); } }, 'ancho')));
+});
 
 function verPrenda(p) {
   if (p.pendiente) return formPrenda(p);
@@ -360,7 +464,7 @@ const ACCESORIOS = ['Reloj', 'Cadena', 'Anillo', 'Gorra', 'Gafas', 'Bolso cruzad
 
 const nuevaRef = intentar(async archivo => {
   let bmp;
-  try { bmp = await createImageBitmap(archivo, { imageOrientation: 'from-image' }); } catch { return avisar('No se pudo abrir esa imagen. Prueba con una captura de pantalla.'); }
+  try { bmp = await createImageBitmap(archivo, { imageOrientation: 'from-image' }); } catch { return avisar('No se pudo abrir esa imagen. Prueba con una captura de pantalla.', 'error'); }
   const k = Math.min(1, 1000 / Math.max(bmp.width, bmp.height)), c = h('canvas', { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
   const x = c.getContext('2d', { willReadFrequently: true });
   x.drawImage(bmp, 0, 0, c.width, c.height);
@@ -386,9 +490,9 @@ const nuevaRef = intentar(async archivo => {
   };
   const listo = () => guardar.disabled = !piezas.length || piezas.some(p => !p.tipo);
   pin.addEventListener('click', ev => {
-    if (!ev.detail && !ev.clientX) return avisar('Toca la imagen sobre una prenda.');
+    if (!ev.detail && !ev.clientX) return avisar('Toca la imagen sobre una prenda.', 'error');
     const b = pin.getBoundingClientRect(), px = (ev.clientX - b.left) / b.width, py = (ev.clientY - b.top) / b.height;
-    if (piezas.length >= 5) return avisar('Máximo 5 prendas. Quita una para marcar otra.');
+    if (piezas.length >= 5) return avisar('Máximo 5 prendas. Quita una para marcar otra.', 'error');
     const lado = 9, d = x.getImageData(Math.max(0, Math.min(c.width - lado, px * c.width - 4)), Math.max(0, Math.min(c.height - lado, py * c.height - 4)), lado, lado).data, t = [0, 0, 0];
     for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) t[j] += d[i + j];
     piezas.push({ x: px, y: py, tipo: '', corte: 'normal', estampado: false, colores: ['#' + t.map(v => Math.round(v / lado / lado).toString(16).padStart(2, '0')).join('')] });
@@ -473,6 +577,8 @@ const importar = intentar(async archivo => {
 function ajustes() {
   const s = hoja('Ajustes');
   s.poner(
+    chips('Apariencia', [['auto', 'Como el celular'], ['claro', 'Clara'], ['oscuro', 'Oscura']], localStorage.tema ?? 'auto', v => { localStorage.tema = v; aplicarTema(); }),
+    chips('Sonidos', [['si', 'Con sonido'], ['no', 'En silencio']], localStorage.sonido ?? 'si', v => { localStorage.sonido = v; sonido('listo'); }),
     h('section', { class: 'pila' }, h('h3', {}, 'Copia de seguridad'), h('p', {}, 'Tu clóset vive solo en este celular. Si borras los datos de Chrome, se pierde. Guarda una copia de vez en cuando.'), boton('Guardar una copia', exportar, 'fuerte ancho'), boton('Recuperar una copia', () => elegirCopia(), 'ancho')),
     h('section', { class: 'pila' }, h('h3', {}, 'Clima'), h('p', {}, 'Se consulta en Open-Meteo con tu ubicación redondeada a unos 11 km. Es lo único que sale del celular. Tus fotos no se envían a nadie.'), boton('Actualizar mi ubicación', intentar(async () => { await pedirUbicacion(); avisar('Ubicación actualizada.'); }), 'ancho')));
 }
@@ -486,6 +592,7 @@ function elegirCopia() {
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
 navigator.storage?.persist?.();
+aplicarTema();
 await cargar();
 pintar();
 recibirCompartido().catch(console.error);

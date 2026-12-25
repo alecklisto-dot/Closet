@@ -1,7 +1,7 @@
 // Correr con: node --test app/reglas.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { alternativas, armar, armonia, cambiar, claveDe, descansaHasta, describir, fechaLocal, nombreColor, paleta, replicar, sumarDias } from './reglas.js';
+import { alternativas, armar, armonia, cambiar, claveDe, complementos, descansaHasta, describir, fechaLocal, nombreColor, paleta, replicar, sumarDias } from './reglas.js';
 
 const P = (id, tipo, hex, extra = {}) => ({ id, tipo, colores: [hex], corte: 'normal', estampado: false, ocasion: 'casual', clima: 'cualquiera', ...extra });
 const usosDe = (id, ...fechas) => fechas.map(fecha => ({ fecha, prendas: [id] }));
@@ -141,4 +141,14 @@ test('paleta separa colores por cantidad', () => {
   assert.equal(r[0].hex, '#c81e28');
   assert.ok(Math.abs(r[0].peso - .7) < .01);
   assert.deepEqual(paleta([]), []);
+});
+
+test('camisetilla, correa y medias según el outfit', () => {
+  const c = piezas => Object.fromEntries(complementos(piezas).map(x => [x.que, x.color]));
+  const blanca = P('', 'camiseta', '#f7f7f5'), jean = P('', 'jean', '#6681a3'), blancos = P('', 'tenis', '#f7f7f5'), cafes = P('', 'formales', '#6d4a30');
+  assert.deepEqual(c({ arriba: blanca, abajo: jean, pies: blancos }), { Camisetilla: 'gris claro', Correa: 'negra', Medias: 'blancas' });
+  assert.deepEqual(c({ arriba: P('', 'camisa', '#161616'), abajo: P('', 'tela', '#1d2a4a'), pies: cafes }), { Camisetilla: 'negra', Correa: 'café', Medias: 'azul marino' });
+  assert.deepEqual(c({ arriba: P('', 'deportiva', '#2456ad'), abajo: P('', 'short', '#161616'), pies: P('', 'sandalias', '#161616') }), {});
+  assert.deepEqual(complementos({ arriba: blanca, abajo: jean, pies: blancos }).map(x => x.hex), ['#c4c4c4', '#161616', '#f7f7f5']);
+  assert.deepEqual(complementos({}), []);
 });

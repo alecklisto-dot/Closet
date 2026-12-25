@@ -119,14 +119,13 @@ export function paleta(px, k = 3) {
 // ---------- Outfits ----------
 
 // "camiseta blanca", "botas negras": los colores compuestos ("gris oscuro") no cambian.
+function concordar(nombre, c) {
+  if (!/^(blanc|negr|roj|amarill|morad|rosad)o$/.test(c)) return c;
+  return (/^(cami|chaq|botas|sand|correa|medias)/i.test(nombre) ? c.slice(0, -1) + 'a' : c) + (/s$/.test(nombre) ? 's' : '');
+}
 export function describir(p) {
   const nombre = TIPOS[p.tipo].nombre.toLowerCase();
-  let c = nombreColor(color(p));
-  if (/^(blanc|negr|roj|amarill|morad|rosad)o$/.test(c)) {
-    if (/^(cami|chaq|botas|sand)/.test(nombre)) c = c.slice(0, -1) + 'a';
-    if (/s$/.test(nombre)) c += 's';
-  }
-  return `${nombre} ${c}`;
+  return `${nombre} ${concordar(nombre, nombreColor(color(p)))}`;
 }
 const sirveOcasion = (p, ocasion) => p.ocasion === 'ambas' || p.ocasion === ocasion;
 const sirveClima = (p, clima) => p.clima === 'cualquiera' || clima === 'templado' || p.clima === clima;
@@ -178,11 +177,31 @@ function puntajeColor(piezas) {
 
 export function accesorio(piezas, ref, ocasion) {
   if (ref?.accesorios?.length) return `${ref.accesorios.join(', ').toLowerCase()}, como en tu referencia`;
-  if (ocasion === 'formal') return piezas.pies ? `cinturón ${nombreColor(color(piezas.pies))}, igual que los zapatos` : 'reloj metálico';
+  if (ocasion === 'formal') return 'reloj metálico';
   const visibles = Object.values(piezas).filter(Boolean);
   if (!visibles.some(p => !esNeutro(p))) return 'gorra de un color vivo para darle un punto de color';
   const calido = visibles.some(p => !esNeutro(p) && lab(color(p))[2] > 15);
   return calido ? 'reloj con correa café' : 'cadena o reloj plateado';
+}
+
+// Lo que va por debajo: camisetilla, correa y medias. Devuelve [{ que, color, hex, porque }].
+export function complementos(piezas) {
+  const { arriba, abajo, pies } = piezas, r = [];
+  const pon = (que, c, porque) => r.push({ que, color: concordar(que, c), hex: COLORES.find(x => x.nombre === c).hex, porque });
+  const L = p => lab(color(p))[0];
+  if (arriba && arriba.tipo !== 'deportiva') {
+    if (['hoodie', 'sueter', 'chaqueta'].includes(arriba.tipo)) pon('Camisetilla', 'blanco', 'se ve bien si asoma en el cuello');
+    else if (L(arriba) > 75) pon('Camisetilla', 'gris claro', 'debajo de una prenda clara, la blanca se marca más');
+    else if (L(arriba) < 35) pon('Camisetilla', 'negro', 'no se nota debajo de una prenda oscura');
+    else pon('Camisetilla', 'blanco', 'va con cualquier color medio');
+  }
+  const tonoCafe = pies && ['café', 'beige', 'mostaza'].includes(nombreColor(color(pies)));
+  if (abajo && ['jean', 'cargo', 'tela'].includes(abajo.tipo)) pon('Correa', tonoCafe ? 'café' : 'negro', tonoCafe || (pies && L(pies) < 35) ? 'del tono de los zapatos' : 'combina con todo');
+  if (pies && pies.tipo !== 'sandalias') {
+    if (pies.tipo === 'tenis') L(pies) > 60 ? pon('Medias', 'blanco', 'se pierden con los tenis claros') : pon('Medias', 'negro', 'se pierden con los tenis oscuros');
+    else { const c = abajo ? nombreColor(color(abajo)) : 'negro'; pon('Medias', ['azul marino', 'gris oscuro', 'café'].includes(c) ? c : 'negro', 'alargan la pierna si siguen el pantalón'); }
+  }
+  return r;
 }
 
 function terminar(piezas, { usos, hoy, refs = [], ocasion }) {
@@ -192,7 +211,7 @@ function terminar(piezas, { usos, hoy, refs = [], ocasion }) {
     const hasta = descansaHasta(p, usos, hoy);
     if (hasta) avisos.push({ id: p.id, hasta });
   }
-  return { piezas, avisos, accesorio: accesorio(piezas, valor > .75 ? ref : null, ocasion) };
+  return { piezas, avisos, complementos: complementos(piezas), accesorio: accesorio(piezas, valor > .75 ? ref : null, ocasion) };
 }
 
 // Prendas válidas para un lugar. Si todas descansan, deja solo la que lleva más tiempo sin usarse.
