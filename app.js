@@ -375,7 +375,7 @@ async function formPrenda(prenda, archivo) {
       boton(archivo ? 'Repetir la foto' : 'Cambiar la foto', () => { s.cerrar(); nuevaPrenda(prenda); })),
     form,
     nueva && h('label', { class: 'casilla' }, casilla, 'La llevo puesta hoy'),
-    h('div', { class: 'pila' }, listo, (nueva || prenda.pendiente) && boton('Completar después', guardar(true), 'ancho')));
+    h('div', { class: 'pila' }, listo, (nueva || prenda.pendiente) && boton('Completar después', guardar(true), 'ancho'), prenda?.pendiente && botonBorrar(prenda, s.cerrar)));
 }
 
 const aBlob = c => new Promise(si => c.toBlob(si, 'image/webp', .85));
@@ -431,6 +431,14 @@ const retocar = ({ entera, recorte, lugar }) => new Promise(async si => {
     }, 'fuerte ancho'), boton('Deshacer', () => { const p = pasos.pop(); if (p) { xm.putImageData(p, 0, 0); pintar(); } }, 'ancho')));
 });
 
+const botonBorrar = (p, cerrar) => boton('Borrar prenda', intentar(async () => {
+  const n = fechasDe(p.id, e.usos, hoy()).length;
+  const texto = `Se borra la foto${n ? ` y se quita de ${n === 1 ? 'un día' : n + ' días'} del calendario` : ''}. No se puede deshacer.${p.pendiente || p.archivada ? '' : ' Si solo ya no la tienes, mejor archívala: así conservas su historial.'}`;
+  if (!await preguntar(`¿Borrar ${p.pendiente ? 'esta prenda pendiente' : describir(p)}?`, texto, [['Borrar para siempre', true, 'fuerte']])) return;
+  await db.borrarPrenda(p.id, e.usos);
+  cerrar(); await cambio(); avisar('Prenda borrada.');
+}), 'ancho peligro');
+
 function verPrenda(p) {
   if (p.pendiente) return formPrenda(p);
   const s = hoja(mayus(describir(p)));
@@ -447,7 +455,8 @@ function verPrenda(p) {
       }, 'fuerte ancho'),
       h('a', { class: 'boton ancho', href: busquedaPinterest(p, e.prendas), target: '_blank', rel: 'noopener noreferrer' }, 'Buscar ideas en Pinterest'),
       boton('Editar', () => { s.cerrar(); formPrenda(p); }, 'ancho'),
-      boton(p.archivada ? 'Devolver al clóset' : 'Archivar: ya no la tengo', intentar(async () => { await db.poner('prendas', { ...p, archivada: !p.archivada }); s.cerrar(); await cambio(); avisar(p.archivada ? 'De vuelta en el clóset.' : 'Archivada. Su historial se conserva.'); }), 'ancho')));
+      boton(p.archivada ? 'Devolver al clóset' : 'Archivar: ya no la tengo', intentar(async () => { await db.poner('prendas', { ...p, archivada: !p.archivada }); s.cerrar(); await cambio(); avisar(p.archivada ? 'De vuelta en el clóset.' : 'Archivada. Su historial se conserva.'); }), 'ancho'),
+      botonBorrar(p, s.cerrar)));
 }
 
 function editarDia(f) {

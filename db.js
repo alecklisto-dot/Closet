@@ -24,6 +24,14 @@ export const todo = a => tx(a, 'readonly', t => t.objectStore(a).getAll());
 export const leer = (a, id) => tx(a, 'readonly', t => t.objectStore(a).get(id));
 export const poner = (a, v) => tx(a, 'readwrite', t => t.objectStore(a).put(v));
 export const borrar = (a, id) => tx(a, 'readwrite', t => t.objectStore(a).delete(id));
+// Quita la prenda y también sus marcas del calendario, todo en un solo paso.
+export const borrarPrenda = (id, usos) => tx(['prendas', 'usos'], 'readwrite', t => {
+  t.objectStore('prendas').delete(id);
+  for (const u of usos.filter(u => u.prendas.includes(id))) {
+    const prendas = u.prendas.filter(x => x !== id);
+    prendas.length ? t.objectStore('usos').put({ ...u, prendas }) : t.objectStore('usos').delete(u.fecha);
+  }
+});
 // Guarda todo o nada, para que un respaldo a medias no deje el clóset roto.
 export const ponerVarios = grupos => tx(Object.keys(grupos), 'readwrite', t => {
   for (const [a, lista] of Object.entries(grupos)) for (const v of lista) t.objectStore(a).put(v);

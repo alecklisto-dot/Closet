@@ -33,6 +33,7 @@ img { display: block; max-width: 100%; }
 .boton { min-height: 48px; padding: 0 18px; border-radius: 6px; font-weight: 600; text-align: center; border: 2px solid var(--tinta); background: var(--papel); display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: inherit; }
 .boton.fuerte { background: var(--tinta); color: var(--papel); }
 .boton.ancho { width: 100%; }
+.boton.peligro { color: var(--alerta); border-color: var(--alerta); }
 .boton:disabled { opacity: .4; cursor: default; }
 .enlace { min-height: 44px; text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
 
