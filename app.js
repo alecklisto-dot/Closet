@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import {
-  COLORES, LUGARES, NOMBRE_LUGAR, TIPOS, activas, alternativas, armar, busquedaPinterest, cambiar, claveDe, descansaHasta,
+  COLORES, LUGARES, NOMBRE_LUGAR, PATRONES, TIPOS, activas, alternativas, armar, busquedaPinterest, cambiar, claveDe, descansaHasta,
   describir, fechaLocal, fechasDe, nombreColor, piezasDe, replicar,
 } from './reglas.js';
 
@@ -104,6 +104,13 @@ const clima = () => e.clima ?? e.tiempo?.clase ?? 'templado';
 const ctx = () => ({ closet: e.prendas, usos: e.usos, hoy: hoy(), ocasion: e.ocasion, clima: clima(), refs: e.refs });
 const guardarDia = (fecha, ids) => ids.length ? db.poner('usos', { fecha, prendas: [...new Set(ids)] }) : db.borrar('usos', fecha);
 
+// La muestra de color dibuja las rayas o los cuadros con sus dos colores.
+function tela({ colores: [a, b], patron }) {
+  if (!b || !['rayas', 'cuadros'].includes(patron)) return a;
+  const rayas = g => `repeating-linear-gradient(${g}deg, ${b} 0 4px, ${patron === 'rayas' ? a : 'transparent'} 4px 11px)`;
+  return patron === 'rayas' ? rayas(90) : `${rayas(90)}, ${rayas(0)}, ${a}`;
+}
+
 function mini(p, onclick, mas = {}) {
   const hasta = descansaHasta(p, e.usos, hoy());
   const estado = p.pendiente ? 'Pendiente' : hasta ? 'Hasta ' + fechaBonita(hasta, { day: 'numeric', month: 'short' }) : '';
@@ -125,7 +132,7 @@ function tarjeta(o, { alCambiar, alUsar }) {
     }
     const piezas = piezasDe(o);
     t.replaceChildren(...[mesa,
-      h('div', { class: 'muestras' }, piezas.map(p => h('div', { class: 'muestra' }, h('i', { color: p.colores[0] }), mayus(describir(p))))),
+      h('div', { class: 'muestras' }, piezas.map(p => h('div', { class: 'muestra' }, h('i', { color: tela(p) }), mayus(describir(p))))),
       ...o.avisos.map(a => h('p', { class: 'alerta' }, `${mayus(describir(buscar(a.id)))} descansa hasta el ${corta(a.hasta)}.`)),
       ...(o.notas ?? []).map(notaRef),
       o.complementos.length > 0 && h('ul', { class: 'complementos', 'aria-label': 'Complementos' }, o.complementos.map(c => h('li', {}, h('i', { color: c.hex }), h('span', {}, h('b', {}, `${c.que} ${c.color}`), h('small', {}, mayus(c.porque) + '.'))))),
@@ -342,7 +349,7 @@ async function formPrenda(prenda, archivo) {
   const pintarColores = () => {
     const tocar = hex => { if (automatico && !p.colores.includes(hex)) p.colores = []; automatico = false; p.colores = p.colores.includes(hex) ? p.colores.filter(c => c !== hex) : [...p.colores, hex].slice(-3); pintarColores(); };
     const cuadro = (hex, nombre) => { const i = p.colores.indexOf(hex); return h('button', { type: 'button', class: 'color', color: hex, 'aria-label': nombre, title: nombre, 'aria-pressed': String(i >= 0), 'data-n': String(i + 1), onclick: () => tocar(hex) }); };
-    muestras.replaceChildren(h('h3', {}, 'Color'), h('p', { class: 'nota' }, 'El 1 es el principal. ' + (automatico ? 'Si la foto salió oscura, toca el color real y reemplaza al sugerido.' : 'Toca un color elegido para quitarlo.')),
+    muestras.replaceChildren(h('h3', {}, 'Color'), h('p', { class: 'nota' }, 'El 1 es el principal y el 2 el secundario, por ejemplo en unas rayas. ' + (automatico ? 'Si la foto salió oscura, toca el color real y reemplaza al sugerido.' : 'Toca un color elegido para quitarlo.')),
       ...(sugeridos.length ? [h('p', { class: 'nota' }, 'De la foto'), h('div', { class: 'fila' }, sugeridos.map(x => cuadro(x, 'Sugerido: ' + nombreColor(x))))] : []),
       boton('Tomar el color de la foto', intentar(async () => {
         const hex = await gotero(p.foto);
@@ -362,7 +369,7 @@ async function formPrenda(prenda, archivo) {
       }),
       muestras,
       ...(p.tipo && TIPOS[p.tipo].lugar !== 'pies' ? [chips('Corte', CORTES, p.corte, v => p.corte = v)] : []),
-      chips('Tela', [[false, 'Lisa'], [true, 'Estampada o con rayas']], p.estampado, v => p.estampado = v),
+      chips('Tela', Object.entries(PATRONES), p.patron ?? (p.estampado ? null : 'liso'), v => { p.patron = v; p.estampado = v !== 'liso'; }),
       chips('Para', [...OCASIONES, ['ambas', 'Las dos']], p.ocasion, v => p.ocasion = v),
       chips('Clima', [['calor', 'Calor'], ['frio', 'Frío'], ['cualquiera', 'Cualquiera']], p.clima, v => p.clima = v));
     pintarColores();
@@ -385,9 +392,19 @@ async function formPrenda(prenda, archivo) {
     h('div', { class: 'pila' }, listo, (nueva || prenda.pendiente) && boton('Completar después', guardar(true), 'ancho'), prenda?.pendiente && botonBorrar(prenda, s.cerrar)));
 }
 
+// Color de un punto: promedio contra el ruido de la cámara, solo con lo parecido al centro, para no mezclar dos rayas.
+function colorEn(datos, w, a, px, py) {
+  const t = [0, 0, 0], m = (py * w + px) * 4; let n = 0;
+  for (let j = Math.max(0, py - 2); j <= Math.min(a - 1, py + 2); j++) for (let i = Math.max(0, px - 2); i <= Math.min(w - 1, px + 2); i++) {
+    const k = (j * w + i) * 4;
+    if (datos[m + 3] > 200 && datos[k + 3] > 200 && Math.hypot(datos[k] - datos[m], datos[k + 1] - datos[m + 1], datos[k + 2] - datos[m + 2]) < 45) { n++; for (let q = 0; q < 3; q++) t[q] += datos[k + q]; }
+  }
+  return n ? '#' + t.map(v => Math.round(v / n).toString(16).padStart(2, '0')).join('') : null;
+}
+
 // Gotero: devuelve el color del punto que elijas en la foto, o null si cierras.
-const gotero = async foto => {
-  const b = await createImageBitmap(foto), w = b.width, a = b.height, c = h('canvas', { width: w, height: a, class: 'gotero', tabindex: '0', role: 'img', 'aria-label': 'Foto de la prenda. Toca o arrastra para elegir un color; con teclado, usa las flechas.' });
+const gotero = async (foto, desde = [.5, .5]) => {
+  const b = await createImageBitmap(foto), w = b.width, a = b.height, c = h('canvas', { width: w, height: a, class: 'gotero', tabindex: '0', role: 'img', 'aria-label': 'Foto. Toca o arrastra para elegir un color; con teclado, usa las flechas.' });
   const x = c.getContext('2d', { willReadFrequently: true });
   x.drawImage(b, 0, 0);
   const datos = x.getImageData(0, 0, w, a).data;
@@ -395,18 +412,12 @@ const gotero = async foto => {
   const muestra = h('span', { class: 'color' }), nombre = h('p', { role: 'status' });
   const mira = h('span', { class: 'mira' });
   return new Promise(si => {
-    let r = null, elegido = null, px = w / 2 | 0, py = a / 2 | 0;
+    let r = null, elegido = null, px = 0, py = 0;
     const s = hoja('Tomar el color', { alCerrar: () => si(r) });
     const usar = boton('Usar este color', () => { r = elegido; s.cerrar(); }, 'fuerte ancho');
     const leer = (nx, ny) => {
       px = Math.min(w - 1, Math.max(0, Math.round(nx))); py = Math.min(a - 1, Math.max(0, Math.round(ny)));
-      // Promedio de 5x5 contra el ruido de la cámara, solo con lo parecido al centro: en una raya no mezcla los dos colores.
-      const t = [0, 0, 0], m = (py * w + px) * 4; let n = 0;
-      for (let j = Math.max(0, py - 2); j <= Math.min(a - 1, py + 2); j++) for (let i = Math.max(0, px - 2); i <= Math.min(w - 1, px + 2); i++) {
-        const k = (j * w + i) * 4;
-        if (datos[m + 3] > 200 && datos[k + 3] > 200 && Math.hypot(datos[k] - datos[m], datos[k + 1] - datos[m + 1], datos[k + 2] - datos[m + 2]) < 45) { n++; for (let q = 0; q < 3; q++) t[q] += datos[k + q]; }
-      }
-      elegido = n ? '#' + t.map(v => Math.round(v / n).toString(16).padStart(2, '0')).join('') : null;
+      elegido = colorEn(datos, w, a, px, py);
       xl.clearRect(0, 0, LUPA, LUPA); xl.drawImage(b, px - (LUPA >> 1), py - (LUPA >> 1), LUPA, LUPA, 0, 0, LUPA, LUPA);
       mira.style.left = (px + .5) / w * 100 + '%'; mira.style.top = (py + .5) / a * 100 + '%';
       muestra.style.background = elegido ?? 'transparent';
@@ -421,7 +432,7 @@ const gotero = async foto => {
     c.addEventListener('keydown', ev => { const d = { ArrowLeft: [-4, 0], ArrowRight: [4, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[ev.key]; if (d) { ev.preventDefault(); leer(px + d[0], py + d[1]); } });
     s.poner(h('p', {}, 'Toca la prenda o arrastra el dedo. La lupa muestra el punto exacto.'),
       h('div', { class: 'lectura' }, lupa, muestra, nombre), h('div', { class: 'lienzo-gotero' }, c, mira), usar);
-    leer(px, py);
+    leer(desde[0] * w, desde[1] * a);
   });
 };
 
@@ -523,49 +534,69 @@ const nuevaRef = intentar(async archivo => {
   let bmp;
   try { bmp = await createImageBitmap(archivo, { imageOrientation: 'from-image' }); } catch { return avisar('No se pudo abrir esa imagen. Prueba con una captura de pantalla.', 'error'); }
   const k = Math.min(1, 1000 / Math.max(bmp.width, bmp.height)), c = h('canvas', { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
-  const x = c.getContext('2d', { willReadFrequently: true });
-  x.drawImage(bmp, 0, 0, c.width, c.height);
-  const foto = await new Promise(si => c.toBlob(si, 'image/webp', .85));
-  const s = hoja('Leer la referencia'), piezas = [], acc = new Set();
-  const pin = h('button', { type: 'button', class: 'pin', 'aria-label': 'Imagen de referencia. Toca el color de cada prenda.' }, h('img', { src: url(foto), alt: '' }));
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  await formRef({ id: crypto.randomUUID(), creada: Date.now(), foto: await aBlob(c), piezas: [], accesorios: [] });
+});
+
+async function formRef(ref) {
+  const bmp = await createImageBitmap(ref.foto), w = bmp.width, a = bmp.height, x = h('canvas', { width: w, height: a }).getContext('2d', { willReadFrequently: true });
+  x.drawImage(bmp, 0, 0);
+  const datos = x.getImageData(0, 0, w, a).data;
+  const s = hoja('Leer la referencia'), acc = new Set(ref.accesorios);
+  // Las referencias guardadas antes no traen patrón: "estampada" pasa a "dibujo" y se puede precisar.
+  const piezas = ref.piezas.map(p => ({ ...structuredClone(p), corte: p.corte ?? 'normal', patron: p.patron ?? (p.estampado ? 'dibujo' : 'liso') }));
+  const pin = h('button', { type: 'button', class: 'pin', 'aria-label': 'Imagen de referencia. Toca cada prenda.' }, h('img', { src: url(ref.foto), alt: '' }));
   const filas = h('div', { class: 'pila' });
   const guardar = boton('Guardar y replicar con mi ropa', intentar(async () => {
-    const ref = { id: crypto.randomUUID(), creada: Date.now(), foto, piezas: piezas.map(({ tipo, corte, estampado, colores }) => ({ tipo, corte: TIPOS[tipo].lugar === 'pies' ? undefined : corte, estampado, colores })), accesorios: [...acc] };
-    await db.poner('refs', ref); s.cerrar(); e.tab = 'refs'; await cambio(); verRef(ref);
+    const nueva = { ...ref, accesorios: [...acc], piezas: piezas.map(({ colores, ...p }) => ({ ...p, estampado: p.patron !== 'liso', colores: p.patron === 'liso' ? colores.slice(0, 1) : colores, corte: TIPOS[p.tipo].lugar === 'pies' ? undefined : p.corte })) };
+    await db.poner('refs', nueva); s.cerrar(); e.tab = 'refs'; await cambio(); verRef(nueva);
   }), 'fuerte ancho', { disabled: true });
+  const listo = () => guardar.disabled = !piezas.length || piezas.some(p => !p.tipo);
+
+  const fila = (p, i) => {
+    const t = TIPOS[p.tipo], color = (n, nombre) => h('button', { type: 'button', class: 'elegir-color', onclick: intentar(async () => {
+      const hex = await gotero(ref.foto, [p.x ?? .5, p.y ?? .5]);
+      if (hex) { p.colores[n] = hex; pintarF(); }
+    }) }, h('i', { class: 'color', color: p.colores[n] }), h('span', {}, nombre, h('small', {}, p.colores[n] ? mayus(nombreColor(p.colores[n])) : 'Toca para elegir')));
+    return h('fieldset', { class: 'pieza-ref' }, h('legend', {}, `Prenda ${i + 1}`),
+      sel(`Qué es la prenda ${i + 1}`, [['', '¿Qué es?'], ...Object.entries(TIPOS).map(([v, q]) => [v, q.nombre])], p.tipo, v => {
+        p.tipo = v; p.capa = TIPOS[v]?.lugar === 'capa';
+        const arriba = piezas.filter(q => TIPOS[q.tipo]?.nivel >= 0);
+        if (arriba.length > 1 && !arriba.some(q => q.capa)) { const m = arriba.reduce((x, q) => TIPOS[q.tipo].nivel > TIPOS[x.tipo].nivel ? q : x); m.capa = TIPOS[m.tipo].nivel > 0; }
+        pintarF();
+      }),
+      t?.lugar !== 'pies' && sel(`Corte de la prenda ${i + 1}`, CORTES.map(([v, q]) => [v, 'Corte ' + q.toLowerCase()]), p.corte, v => p.corte = v),
+      sel(`Patrón de la prenda ${i + 1}`, Object.entries(PATRONES), p.patron, v => { p.patron = v; pintarF(); }),
+      h('div', { class: 'colores-ref' }, color(0, p.patron === 'liso' ? 'Color' : 'Principal'), p.patron !== 'liso' && color(1, 'Secundario')),
+      t?.nivel > 0 && h('label', { class: 'casilla' }, h('input', { type: 'checkbox', checked: !!p.capa, onchange: ev => { piezas.forEach(q => q.capa = false); p.capa = ev.target.checked; pintarF(); } }), 'Va encima de otra, abierta o como abrigo'),
+      h('button', { type: 'button', class: 'enlace', onclick: () => { piezas.splice(i, 1); pintarF(); } }, 'Quitar esta prenda'));
+  };
   const pintarF = () => {
     pin.querySelectorAll('.punto').forEach(n => n.remove());
-    piezas.forEach((p, i) => { const n = h('span', { class: 'punto', color: p.colores[0] }, h('b', { style: 'color:#fff;text-shadow:0 0 3px #000,0 0 3px #000' }, String(i + 1))); n.style.left = p.x * 100 + '%'; n.style.top = p.y * 100 + '%'; pin.append(n); });
-    // El corte no aplica a los zapatos.
-    filas.replaceChildren(...piezas.map((p, i) => h('div', { class: 'renglon' },
-      h('span', { class: 'color', color: p.colores[0], title: nombreColor(p.colores[0]) }),
-      sel(`Tipo de la prenda ${i + 1}`, [['', `${i + 1}. ¿Qué es?`], ...Object.entries(TIPOS).map(([v, t]) => [v, t.nombre])], p.tipo, (v, n) => { p.tipo = v; n.nextElementSibling.style.visibility = TIPOS[v]?.lugar === 'pies' ? 'hidden' : ''; listo(); }),
-      sel(`Corte de la prenda ${i + 1}`, CORTES, p.corte, v => p.corte = v, TIPOS[p.tipo]?.lugar === 'pies' && 'visibility:hidden'),
-      h('label', {}, h('input', { type: 'checkbox', checked: p.estampado, onchange: ev => p.estampado = ev.target.checked }), 'Estampada'),
-      h('button', { type: 'button', class: 'enlace', onclick: () => { piezas.splice(i, 1); pintarF(); } }, 'Quitar'))));
+    piezas.forEach((p, i) => { if (p.x === undefined) return; const n = h('span', { class: 'punto', color: p.colores[0] }, h('b', { style: 'color:#fff;text-shadow:0 0 3px #000,0 0 3px #000' }, String(i + 1))); n.style.left = p.x * 100 + '%'; n.style.top = p.y * 100 + '%'; pin.append(n); });
+    filas.replaceChildren(...piezas.map(fila));
     listo();
   };
-  const listo = () => guardar.disabled = !piezas.length || piezas.some(p => !p.tipo);
   pin.addEventListener('click', ev => {
     if (!ev.detail && !ev.clientX) return avisar('Toca la imagen sobre una prenda.', 'error');
-    const b = pin.getBoundingClientRect(), px = (ev.clientX - b.left) / b.width, py = (ev.clientY - b.top) / b.height;
     if (piezas.length >= 5) return avisar('Máximo 5 prendas. Quita una para marcar otra.', 'error');
-    const lado = 9, d = x.getImageData(Math.max(0, Math.min(c.width - lado, px * c.width - 4)), Math.max(0, Math.min(c.height - lado, py * c.height - 4)), lado, lado).data, t = [0, 0, 0];
-    for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) t[j] += d[i + j];
-    piezas.push({ x: px, y: py, tipo: '', corte: 'normal', estampado: false, colores: ['#' + t.map(v => Math.round(v / lado / lado).toString(16).padStart(2, '0')).join('')] });
+    const b = pin.getBoundingClientRect(), px = (ev.clientX - b.left) / b.width, py = (ev.clientY - b.top) / b.height;
+    piezas.push({ x: px, y: py, tipo: '', corte: 'normal', patron: 'liso', colores: [colorEn(datos, w, a, Math.min(w - 1, px * w | 0), Math.min(a - 1, py * a | 0))] });
     pintarF();
   });
-  s.poner(h('p', {}, 'Toca el color de cada prenda en la imagen y di qué es.'), pin, filas,
-    h('fieldset', { class: 'chips' }, h('legend', {}, 'Accesorios'), ACCESORIOS.map(a => h('button', { type: 'button', class: 'chip', 'aria-pressed': 'false', onclick: ev => { acc.has(a) ? acc.delete(a) : acc.add(a); ev.currentTarget.setAttribute('aria-pressed', String(acc.has(a))); } }, a))),
+  pintarF();
+  s.poner(h('p', {}, 'Toca cada prenda en la imagen. Si hay una camisa abierta sobre una camiseta, marca las dos.'), pin, filas,
+    h('fieldset', { class: 'chips' }, h('legend', {}, 'Accesorios'), ACCESORIOS.map(q => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(acc.has(q)), onclick: ev => { acc.has(q) ? acc.delete(q) : acc.add(q); ev.currentTarget.setAttribute('aria-pressed', String(acc.has(q))); } }, q))),
     guardar);
-});
-const sel = (nombre, ops, valor, alCambiar, style) => h('select', { 'aria-label': nombre, style, onchange: ev => alCambiar(ev.target.value, ev.target) }, ops.map(([v, t]) => h('option', { value: v, selected: v === valor }, t)));
+}
+const sel = (nombre, ops, valor, alCambiar) => h('select', { 'aria-label': nombre, onchange: ev => alCambiar(ev.target.value) }, ops.map(([v, t]) => h('option', { value: v, selected: v === valor }, t)));
 
 function verRef(ref) {
   const s = hoja('Replicar'), o = replicar(ref, ctx());
   s.poner(h('div', { class: 'previa' }, h('img', { src: url(ref.foto), alt: 'Referencia' })),
     h('h2', {}, 'Con tu ropa'),
     piezasDe(o).length ? tarjeta(o, { alUsar: s.cerrar }) : h('p', {}, 'Todavía no tienes prendas para replicarla. La referencia queda guardada.'),
+    boton('Corregir la referencia', intentar(async () => { s.cerrar(); await formRef(ref); }), 'ancho'),
     boton('Borrar la referencia', intentar(async () => {
       if (!await preguntar('Borrar la referencia', 'Se quita de la app y deja de influir en las sugerencias. No se puede deshacer.', [['Borrar', true, 'fuerte']])) return;
       await db.borrar('refs', ref.id); s.cerrar(); await cambio();

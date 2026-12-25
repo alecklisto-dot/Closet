@@ -103,9 +103,12 @@ progress { width: 100%; height: 10px; accent-color: var(--tinta); }
 .pin { position: relative; touch-action: manipulation; width: 100%; cursor: crosshair; }
 .pin img { width: 100%; }
 .punto { position: absolute; width: 30px; height: 30px; margin: -15px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 2px #000; font-size: 14px; font-weight: 700; display: grid; place-items: center; pointer-events: none; }
-.renglon { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; border-bottom: 1px solid var(--linea); padding-bottom: 14px; }
-.renglon label, .renglon > .enlace { grid-column: 2; min-height: 44px; display: flex; align-items: center; gap: 8px; }
-.renglon > .enlace { grid-column: 3; justify-self: end; }
+.pieza-ref { border: 0; border-bottom: 1px solid var(--linea); margin: 0; padding: 0 0 10px; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pieza-ref legend { font-weight: 700; padding: 0 0 6px; }
+.colores-ref { grid-column: 1 / -1; display: grid; grid-template-columns: inherit; gap: 8px; }
+.pieza-ref .casilla, .pieza-ref > .enlace { grid-column: 1 / -1; }
+.elegir-color { display: flex; align-items: center; gap: 10px; min-height: 52px; line-height: 1.2; }
+.elegir-color .color { flex: none; } .elegir-color small { display: block; color: var(--suave); font-size: 14px; }
 select { width: 100%; min-height: 44px; border: 1.5px solid var(--linea); border-radius: 6px; background: var(--papel); padding: 0 8px; }
 input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--tinta); flex: none; }
 .casilla { display: flex; gap: 10px; align-items: center; min-height: 44px; }

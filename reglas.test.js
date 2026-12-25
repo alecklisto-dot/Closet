@@ -111,6 +111,24 @@ test('jean claro del pin: gana el azul normal sobre el gris oscuro ancho', () =>
   assert.equal(nombreColor('#47614a'), 'verde oscuro');
 });
 
+test('patrón, segundo color y capa', () => {
+  const raya = (id, a, b, x) => P(id, 'camisa', a, { colores: [a, b], estampado: true, patron: 'rayas', ...x });
+  const c = [closet[0], closet[1], raya('azulblanca', '#8fb0e0', '#ffffff'), raya('rojablanca', '#c4202b', '#ffffff'), P('lisa', 'camisa', '#8fb0e0'), P('cuadros', 'camisa', '#8fb0e0', { colores: ['#8fb0e0', '#ffffff'], estampado: true, patron: 'cuadros' }), closet[6], closet[8]];
+  const pin = x => ({ piezas: [raya('', '#8fb0e0', '#ffffff', x), P('', 'camiseta', '#ffffff'), P('', 'jean', '#454545')] });
+  assert.deepEqual(ids(replicar(pin({ capa: true }), { ...base, closet: c })), { arriba: 'blanca', capa: 'azulblanca', abajo: 'jgris', pies: 'tblancos' });
+  // principal y secundario marcados al revés: sigue siendo la misma camisa
+  const alReves = { piezas: [raya('', '#ffffff', '#8fb0e0', { capa: true }), P('', 'camiseta', '#ffffff')] };
+  assert.equal(replicar(alReves, { ...base, closet: c }).piezas.capa.id, 'azulblanca');
+  // solo se ve la capa: completa la de abajo y no la usa como camiseta
+  const sola = replicar({ piezas: [raya('', '#8fb0e0', '#ffffff', { capa: true })] }, { ...base, closet: c });
+  assert.equal(sola.piezas.capa.id, 'azulblanca');
+  assert.equal(sola.piezas.arriba.tipo, 'camiseta');
+  // la misma camisa cerrada va de prenda principal
+  assert.equal(replicar({ piezas: [raya('', '#8fb0e0', '#ffffff')] }, { ...base, closet: c }).piezas.arriba.id, 'azulblanca');
+  assert.equal(describir(c[2]), 'camisa de rayas celeste y blanca');
+  assert.equal(describir(closet[3]), 'camisa celeste', 'las prendas de antes siguen igual');
+});
+
 test('replicar dice qué falta, qué reemplazó y qué descansa', () => {
   const r = replicar(pinHoodie, { ...base, closet: [closet[1], closet[5]] });
   assert.ok(r.notas.some(n => n.lugar === 'arriba' && n.clase === 'reemplazo'));

@@ -19,6 +19,9 @@ export const TIPOS = {
   botas: { nombre: 'Botas', lugar: 'pies', grupo: 'cerrado', clima: 'cualquiera' },
   sandalias: { nombre: 'Sandalias o Crocs', lugar: 'pies', grupo: 'abierto', clima: 'calor' },
 };
+// estampado (sí/no) se conserva: lo usan las prendas registradas antes de que existiera el patrón.
+export const PATRONES = { liso: 'Lisa', rayas: 'Rayas', cuadros: 'Cuadros', dibujo: 'Dibujo o logo' };
+const FRASE_PATRON = { rayas: ' de rayas', cuadros: ' de cuadros', dibujo: ' con dibujo' };
 export const LUGARES = ['capa', 'arriba', 'abajo', 'pies'];
 export const NOMBRE_LUGAR = { capa: 'capa', arriba: 'prenda de arriba', abajo: 'pantalón o short', pies: 'zapatos' };
 
@@ -125,7 +128,8 @@ function concordar(nombre, c) {
 }
 export function describir(p) {
   const nombre = TIPOS[p.tipo].nombre.toLowerCase();
-  return `${nombre} ${concordar(nombre, nombreColor(color(p)))}`;
+  const [uno, dos] = p.colores.map(c => concordar(nombre, nombreColor(c)));
+  return `${nombre}${FRASE_PATRON[p.patron] ?? ''} ${uno}${FRASE_PATRON[p.patron] && dos && dos !== uno ? ' y ' + dos : ''}`;
 }
 const sirveOcasion = (p, ocasion) => p.ocasion === 'ambas' || p.ocasion === ocasion;
 const sirveClima = (p, clima) => p.clima === 'cualquiera' || clima === 'templado' || p.clima === clima;
@@ -135,21 +139,31 @@ export const claveDe = outfit => piezasDe(outfit).map(p => p.id).join('|');
 
 const puedeSerCapa = (p, base) => TIPOS[p.tipo].nivel > (TIPOS[base.tipo].nivel ?? 9) && TIPOS[p.tipo].nivel > 0;
 
+// Con dos colores cuentan ambos. En rayas y cuadros da igual cuál se marcó como principal.
+function distanciaColores(p, q) {
+  const [a, b] = p.colores, [c, d] = q.colores;
+  if (!b || !d) return distancia(a, c);
+  const mezcla = (x, y) => .7 * distancia(a, x) + .3 * distancia(b, y);
+  return ['rayas', 'cuadros'].includes(p.patron) ? Math.min(mezcla(c, d), mezcla(d, c)) : mezcla(c, d);
+}
+
 // 0 a 1: parecido entre la pieza de una referencia y una prenda. Primero el tipo, luego corte y estampado, luego color.
 export function parecido(pieza, prenda) {
   const a = TIPOS[pieza.tipo], b = TIPOS[prenda.tipo];
   const tipo = pieza.tipo === prenda.tipo ? 1 : a.grupo === b.grupo ? .55 : .1;
   const corte = !pieza.corte || !prenda.corte || pieza.corte === prenda.corte ? 1 : 0;
-  const estampado = !!pieza.estampado === !!prenda.estampado ? 1 : 0;
-  return .5 * tipo + .06 * corte + .06 * estampado + .38 * Math.max(0, 1 - distancia(color(pieza), color(prenda)) / 60);
+  // Rayas con rayas vale todo; rayas con cuadros, o con un estampado sin detallar, la mitad.
+  const estampado = !!pieza.estampado !== !!prenda.estampado ? 0 : !pieza.estampado || pieza.patron === prenda.patron ? 1 : .5;
+  return .5 * tipo + .06 * corte + .08 * estampado + .36 * Math.max(0, 1 - distanciaColores(pieza, prenda) / 60);
 }
 
-// Reparte las piezas de una referencia; con dos de arriba, la de más nivel es la capa.
+// Reparte las piezas de una referencia. La capa es la que se marcó encima; si no hay marca y hay dos de arriba, la de más nivel.
 export function repartir(piezas) {
   const r = {};
   const arriba = piezas.filter(p => ['arriba', 'capa'].includes(TIPOS[p.tipo].lugar)).sort((a, b) => TIPOS[a.tipo].nivel - TIPOS[b.tipo].nivel);
-  if (arriba[0]) r.arriba = arriba[0];
-  if (arriba[1]) r.capa = arriba.at(-1);
+  const capa = arriba.findLast(p => p.capa) ?? (arriba[1] && arriba.at(-1)), base = arriba.find(p => p !== capa);
+  if (base) r.arriba = base;
+  if (capa) r.capa = capa;
   for (const l of ['abajo', 'pies']) { const p = piezas.find(x => TIPOS[x.tipo].lugar === l); if (p) r[l] = p; }
   return r;
 }
@@ -286,7 +300,8 @@ export function replicar(ref, { closet, usos, hoy, ocasion = 'casual' }) {
   const usadas = new Set();
   for (const l of ['arriba', 'capa', 'abajo', 'pies'].filter(l => pide[l])) {
     const pieza = pide[l];
-    const lista = activas(closet).filter(p => !usadas.has(p.id))
+    const debajo = l === 'arriba' && pide.capa ? p => TIPOS[p.tipo].nivel < TIPOS[pide.capa.tipo].nivel : () => true; // si no, no cabría la capa encima
+    const lista = activas(closet).filter(p => !usadas.has(p.id) && debajo(p))
       .filter(p => l === 'capa' ? (piezas.arriba ? puedeSerCapa(p, piezas.arriba) : TIPOS[p.tipo].nivel > 0) : l === 'arriba' ? TIPOS[p.tipo].lugar === 'arriba' || p.tipo === pieza.tipo : TIPOS[p.tipo].lugar === l)
       .map(p => ({ p, v: parecido(pieza, p), hasta: descansaHasta(p, usos, hoy) })).sort((a, b) => b.v - a.v);
     if (!lista.length) { notas.push({ lugar: l, clase: 'falta', pieza }); continue; }
@@ -297,7 +312,7 @@ export function replicar(ref, { closet, usos, hoy, ocasion = 'casual' }) {
   }
   // Si el pin no muestra los zapatos, por ejemplo, se completa por color.
   for (const l of ['arriba', 'abajo', 'pies'].filter(l => !pide[l])) {
-    const lista = disponibles(activas(closet).filter(p => TIPOS[p.tipo].lugar === l && sirveOcasion(p, ocasion)), usos, hoy);
+    const lista = disponibles(activas(closet).filter(p => TIPOS[p.tipo].lugar === l && sirveOcasion(p, ocasion) && (l !== 'arriba' || !piezas.capa || puedeSerCapa(piezas.capa, p))), usos, hoy);
     if (lista.length) piezas[l] = lista.reduce((m, p) => puntajeColor({ ...piezas, [l]: p }) > puntajeColor({ ...piezas, [l]: m }) ? p : m);
     else notas.push({ lugar: l, clase: 'falta' });
   }
