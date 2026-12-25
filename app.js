@@ -180,12 +180,13 @@ function generar() {
 // ---------- Mimimi ----------
 
 const FRASES = ['Hoy te ves bien. Con esto, mejor.', 'La belleza también es constancia: por eso no repites camiseta.', '¿Dudas entre dos? Elige con el que camines más derecho.', 'Cuida los zapatos. Todo el mundo los mira.', 'Lo simple, bien puesto, siempre gana.', 'Tres opciones y las tres te quedan. Naturalmente.'];
+const POSES = ['normal', 'guino', 'feliz'];
 let frase = Math.floor(Date.now() / 864e5);
 // Gestos: normal, guino, feliz, piensa.
 const mimimi = gesto => h('img', { src: `mimimi/${gesto}.webp`, alt: '' });
 function dice(texto, gesto = 'normal') {
   const globo = h('p', {}, texto), cara = h('button', { type: 'button', 'aria-label': 'Mimimi. Toca para que diga otra cosa.', onclick: () => {
-    globo.textContent = FRASES[++frase % FRASES.length]; cara.replaceChildren(mimimi(frase % 2 ? 'guino' : 'feliz')); sonido('brillo');
+    globo.textContent = FRASES[++frase % FRASES.length]; cara.replaceChildren(mimimi(POSES[frase % 3])); sonido('brillo');
   } }, mimimi(gesto));
   return h('div', { class: 'dice' }, cara, globo);
 }
@@ -201,7 +202,7 @@ const vistas = {
     return [
       cabeza(mayus(fechaBonita(hoy()))),
       h('div', { class: 'bloque pila' },
-        !hay ? dice('Toda belleza empieza por algo. Muéstrame tu primera prenda.') : e.falta.length ? dice('Todavía no me alcanza para un look completo, pero vamos bien.', 'piensa') : dice(FRASES[frase % FRASES.length], 'guino'),
+        !hay ? dice('Toda belleza empieza por algo. Muéstrame tu primera prenda.') : e.falta.length ? dice('Todavía no me alcanza para un look completo, pero vamos bien.', 'piensa') : dice(FRASES[frase % FRASES.length], POSES[frase % 3]),
         usado.length > 0 && h('div', { class: 'pila' }, h('h3', {}, 'Hoy llevas'), h('div', { class: 'minis' }, usado.map(p => mini(p, () => verPrenda(p)))), h('button', { type: 'button', class: 'enlace', onclick: () => editarDia(hoy()) }, 'Corregir')),
         chips('', OCASIONES, e.ocasion, otra(v => e.ocasion = v)),
         chips('', CLIMAS, clima(), otra(v => e.clima = v)),

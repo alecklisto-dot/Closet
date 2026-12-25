@@ -1,6 +1,6 @@
 // La app se busca primero en la red (para recibir mejoras) y, sin conexión, sale de la copia guardada.
 // El modelo y su motor pesan 59 MB: van en otra caché y se bajan una sola vez.
-const APP = 'closet-app-v2', PESADO = 'closet-pesado-v1', COMPARTIDO = 'closet-compartido';
+const APP = 'closet-app-v3', PESADO = 'closet-pesado-v1', COMPARTIDO = 'closet-compartido';
 const ARCHIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'reglas.js', 'db.js', 'mimimi/normal.webp', 'mimimi/guino.webp', 'mimimi/feliz.webp', 'mimimi/piensa.webp', 'tema.js', 'sonidos/toque.mp3', 'sonidos/foto.mp3', 'sonidos/listo.mp3', 'sonidos/brillo.mp3', 'sonidos/error.mp3', 'recorte.worker.js', 'manifest.webmanifest',
   'icono-192.png', 'icono-512.png', 'vendor/familjen-grotesk-latin-wght-normal.woff2'];
 const url = r => new URL(r, self.registration.scope).href;
