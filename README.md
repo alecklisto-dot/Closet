@@ -1,0 +1,44 @@
+# Clóset
+
+Una app para el celular que arma outfits con tu propia ropa. Le tomas una foto a cada prenda, la app la recorta y te dice qué ponerte según el clima, la ocasión y lo que usaste hace poco.
+
+**[Abrir Clóset](https://alecklisto-dot.github.io/Closet/)**
+
+![Clóset: tu ropa, qué ponerte hoy y qué usaste cada día](vista-previa.jpg)
+
+## Qué puedes hacer
+
+- **Recibir tres outfits al día,** casuales o formales, con ideas de camisetilla, correa, medias y accesorios.
+- **Replicar un look de Pinterest:** compartes la imagen, marcas cada prenda y la app busca lo más parecido en tu clóset.
+- **Combinar una prenda** que ya elegiste.
+- **No repetir:** las camisetas descansan una semana y los pantalones, después de tres usos.
+- **Ver en el calendario** qué te pusiste cada día y corregirlo.
+- **Retocar el recorte** con el dedo y tomar el color exacto con un gotero.
+
+No pide cuenta. Las fotos y el recorte se quedan en tu celular. Solo sale tu ubicación aproximada, si quieres el clima automático.
+
+## Instalar
+
+1. Abre el enlace en Chrome desde tu Android.
+2. En el menú de tres puntos, toca **Instalar app** o **Agregar a pantalla principal**.
+3. Registra tu primera prenda con wifi: la primera vez descarga 59 MB para poder recortar. Después funciona sin internet.
+
+Las versiones nuevas llegan solas. También puedes buscarlas en **Ajustes**.
+
+## Conviene saber
+
+- Tu clóset vive solo en ese celular. Si borras los datos de Chrome, se pierde: guarda una copia desde **Ajustes**.
+- Deja espacio alrededor de la prenda en la foto. Si toca la orilla, el recorte puede comerse un pedazo.
+
+## Para desarrollar
+
+JavaScript sin dependencias que instalar ni paso de compilación.
+
+```sh
+python -m http.server 8123
+node --test reglas.test.js
+```
+
+Las reglas están en `reglas.js`, las pantallas en `app.js`, el recorte en `recorte.worker.js` y el guardado en `db.js`. Para publicar, sube el número en `version.js` y haz push a `main`.
+
+El recorte usa [ONNX Runtime](https://onnxruntime.ai) y un modelo de [U-2-Net](https://github.com/xuebinqin/U-2-Net). La letra es Familjen Grotesk. Sus licencias están junto a cada archivo.

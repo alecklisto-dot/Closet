@@ -32,7 +32,7 @@ const url = blob => { if (!urls.has(blob)) urls.set(blob, URL.createObjectURL(bl
 
 // ---------- Sonidos y tema ----------
 
-const VOLUMEN = { toque: .25, foto: .5, listo: .45, brillo: .55, error: .4 };
+const VOLUMEN = { toque: .25, foto: .5, listo: .45, brillo: .55, error: .4, pestana: .5 };
 let audio;
 const clips = {};
 async function sonido(cual) {
@@ -40,13 +40,20 @@ async function sonido(cual) {
   try {
     audio ??= new AudioContext();
     if (audio.state === 'suspended') await audio.resume();
-    clips[cual] ??= fetch(`sonidos/${cual}.mp3`).then(r => r.arrayBuffer()).then(b => audio.decodeAudioData(b));
+    clips[cual] ??= fetch(`sonidos/${cual}.${cual === 'pestana' ? 'ogg' : 'mp3'}`).then(r => r.arrayBuffer()).then(b => audio.decodeAudioData(b));
     const f = audio.createBufferSource(), g = audio.createGain();
     f.buffer = await clips[cual]; g.gain.value = VOLUMEN[cual];
     f.connect(g).connect(audio.destination); f.start();
   } catch (err) { delete clips[cual]; console.warn('Sonido no disponible', err); }
 }
-document.addEventListener('click', ev => ev.target.closest('button, a, select, input') && sonido('toque'), true);
+// Tras deslizar o mantener presionado, el clic que llega al levantar el dedo no debe abrir nada.
+let ignorarClic = false;
+document.addEventListener('pointerdown', () => ignorarClic = false, true);
+document.addEventListener('pointerup', () => setTimeout(() => ignorarClic = false, 300), true); // el clic llega enseguida; uno posterior ya es otro
+document.addEventListener('click', ev => {
+  if (ignorarClic) { ignorarClic = false; ev.preventDefault(); ev.stopImmediatePropagation(); return; }
+  if (ev.target.closest('button, a, select, input') && !ev.target.closest('#nav')) sonido('toque');
+}, true);
 
 function aplicarTema() {
   const t = localStorage.tema ?? 'auto';
@@ -115,7 +122,7 @@ function mini(p, onclick, mas = {}) {
   const hasta = descansaHasta(p, e.usos, hoy());
   const estado = p.pendiente ? 'Pendiente' : hasta ? 'Libre ' + fechaBonita(hasta, { day: 'numeric', month: 'short' }) : '';
   const nombre = p.pendiente ? 'Prenda pendiente' : mayus(describir(p));
-  return h(onclick ? 'button' : 'div', { type: onclick && 'button', class: 'prenda', onclick, 'aria-label': nombre + (hasta ? ', descansa hasta ' + corta(hasta) : ''), ...mas },
+  return h(onclick ? 'button' : 'div', { type: onclick && 'button', class: 'prenda', 'data-prenda': p.id, onclick, 'aria-label': nombre + (hasta ? ', descansa hasta ' + corta(hasta) : ''), ...mas },
     h('img', { src: url(p.foto), alt: '', loading: 'lazy' }), estado && h('span', {}, estado));
 }
 
@@ -244,7 +251,7 @@ const vistas = {
       h('div', { class: 'bloque pila' },
         h('p', {}, 'En Pinterest, toca Compartir y elige Clóset. También puedes elegir una imagen que ya guardaste.'),
         boton('Elegir una imagen', () => elegirArchivo(nuevaRef), 'fuerte ancho'),
-        h('div', { class: 'rejilla' }, e.refs.map(r => h('button', { type: 'button', class: 'prenda foto', 'aria-label': 'Referencia: ' + r.piezas.map(describir).join(', '), onclick: () => verRef(r) }, h('img', { src: url(r.foto), alt: '', loading: 'lazy' }))))),
+        h('div', { class: 'rejilla' }, e.refs.map(r => h('button', { type: 'button', class: 'prenda foto', 'data-ref': r.id, 'aria-label': 'Referencia: ' + r.piezas.map(describir).join(', '), onclick: () => verRef(r) }, h('img', { src: url(r.foto), alt: '', loading: 'lazy' }))))),
     ];
   },
 
@@ -269,11 +276,56 @@ const vistas = {
 };
 const cabeza = t => h('header', { class: 'cabeza' }, h('h1', {}, t), h('button', { type: 'button', class: 'enlace', onclick: ajustes }, 'Ajustes'));
 
+const PESTANAS = [['hoy', 'Hoy'], ['closet', 'Clóset'], ['refs', 'Refs'], ['calendario', 'Días']];
 function pintar() {
   $('#vista').replaceChildren(...vistas[e.tab]().filter(Boolean));
-  $('#nav').replaceChildren(...[['hoy', 'Hoy'], ['closet', 'Clóset'], ['refs', 'Refs'], ['calendario', 'Días']].map(([v, t]) =>
-    h('button', { type: 'button', 'aria-current': v === e.tab && 'page', onclick: () => { e.tab = v; pintar(); scrollTo(0, 0); } }, h('span', {}, t))));
+  if (e.hayNueva && e.tab === 'hoy') $('.cabeza').after(h('div', { class: 'novedad' }, h('p', {}, 'Hay una versión nueva.'), boton('Actualizar', actualizar)));
+  $('#nav').replaceChildren(...PESTANAS.map(([v, t]) =>
+    h('button', { type: 'button', 'aria-current': v === e.tab && 'page', onclick: () => irA(v) }, h('span', {}, t))));
 }
+
+const sinMovimiento = matchMedia('(prefers-reduced-motion: reduce)');
+const entrar = (el, dx) => !sinMovimiento.matches && el.animate([{ opacity: 0, transform: `translateX(${dx}px)` }, {}], { duration: 200, easing: 'cubic-bezier(.2, .7, .3, 1)' });
+function irA(nueva) {
+  const lugar = v => PESTANAS.findIndex(p => p[0] === v), lado = Math.sign(lugar(nueva) - lugar(e.tab));
+  e.tab = nueva; pintar(); scrollTo(0, 0);
+  if (!lado) return;
+  sonido('pestana'); entrar($('#vista'), lado * 20);
+}
+
+// ---------- Gestos ----------
+
+function menuRapido(titulo, editar, borrar) {
+  const s = hoja(titulo, { corto: true });
+  s.poner(h('div', { class: 'pila' }, boton('Editar', () => { s.cerrar(); editar(); }, 'ancho'), borrar(s.cerrar)));
+}
+let gesto = null;
+const soltar = () => { clearTimeout(gesto?.espera); gesto = null; };
+$('#vista').addEventListener('pointerdown', ev => {
+  soltar();
+  if (!ev.isPrimary || ev.button) return;
+  gesto = { x: ev.clientX, y: ev.clientY, carril: ev.target.closest('.carril, .minis') };
+  const { prenda, ref } = ev.target.closest('.prenda')?.dataset ?? {};
+  const p = prenda && buscar(prenda), r = ref && e.refs.find(x => x.id === ref);
+  if (p || r) gesto.espera = setTimeout(() => {
+    soltar(); ignorarClic = true; sonido('toque');
+    if (p) menuRapido(p.pendiente ? 'Prenda pendiente' : mayus(describir(p)), () => formPrenda(p), c => botonBorrar(p, c));
+    else menuRapido('Referencia', intentar(() => formRef(r)), c => botonBorrarRef(r, c));
+  }, 500);
+});
+$('#vista').addEventListener('pointermove', ev => gesto && Math.hypot(ev.clientX - gesto.x, ev.clientY - gesto.y) > 10 && clearTimeout(gesto.espera));
+$('#vista').addEventListener('pointerup', ev => {
+  if (!gesto) return;
+  const { x, y, carril } = gesto, dx = ev.clientX - x, dy = ev.clientY - y;
+  soltar();
+  // Junto a la orilla manda el gesto de regresar de Android, y sobre los outfits el dedo pasa de uno a otro.
+  if (ev.pointerType === 'mouse' || carril || x < 24 || x > innerWidth - 24 || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  ignorarClic = true;
+  const nueva = PESTANAS[PESTANAS.findIndex(q => q[0] === e.tab) - Math.sign(dx)];
+  if (nueva) irA(nueva[0]);
+});
+$('#vista').addEventListener('pointercancel', soltar);
+$('#vista').addEventListener('contextmenu', ev => ev.target.closest('.prenda') && ev.preventDefault());
 
 // ---------- Prendas ----------
 
@@ -591,16 +643,18 @@ async function formRef(ref) {
 }
 const sel = (nombre, ops, valor, alCambiar) => h('select', { 'aria-label': nombre, onchange: ev => alCambiar(ev.target.value) }, ops.map(([v, t]) => h('option', { value: v, selected: v === valor }, t)));
 
+const botonBorrarRef = (ref, cerrar) => boton('Borrar la referencia', intentar(async () => {
+  if (!await preguntar('Borrar la referencia', 'Se quita de la app y deja de influir en las sugerencias. No se puede deshacer.', [['Borrar', true, 'fuerte']])) return;
+  await db.borrar('refs', ref.id); cerrar(); await cambio();
+}), 'ancho peligro');
+
 function verRef(ref) {
   const s = hoja('Replicar'), o = replicar(ref, ctx());
   s.poner(h('div', { class: 'previa' }, h('img', { src: url(ref.foto), alt: 'Referencia' })),
     h('h2', {}, 'Con tu ropa'),
     piezasDe(o).length ? tarjeta(o, { alUsar: s.cerrar }) : h('p', {}, 'Todavía no tienes prendas para replicarla. La referencia queda guardada.'),
     boton('Corregir la referencia', intentar(async () => { s.cerrar(); await formRef(ref); }), 'ancho'),
-    boton('Borrar la referencia', intentar(async () => {
-      if (!await preguntar('Borrar la referencia', 'Se quita de la app y deja de influir en las sugerencias. No se puede deshacer.', [['Borrar', true, 'fuerte']])) return;
-      await db.borrar('refs', ref.id); s.cerrar(); await cambio();
-    }), 'ancho'));
+    botonBorrarRef(ref, s.cerrar));
 }
 
 async function recibirCompartido() {
@@ -633,6 +687,35 @@ async function verTiempo() {
   e.tiempo = { max, min, lluvia: d.precipitation_probability_max[0] ?? 0, clase: max >= 27 ? 'calor' : max < 19 ? 'frio' : 'templado' };
   e.clima = null; e.outfits = null; e.vistos.clear(); if (e.tab === 'hoy') pintar();
 }
+
+// ---------- Actualizaciones ----------
+
+// Devuelve el número de la versión publicada si es más nueva que la abierta, o null.
+async function versionNueva() {
+  const r = await fetch('version.js', { cache: 'no-store', signal: AbortSignal.timeout(10000) }).catch(() => { throw new Error('revisa tu conexión e intenta de nuevo.'); });
+  if (!r.ok) throw new Error('la página no respondió. Intenta más tarde.');
+  const n = +(await r.text()).match(/VERSION = (\d+)/)[1];
+  return n > VERSION ? n : null;
+}
+const actualizar = intentar(async () => {
+  avisar('Actualizando…', null);
+  await (await navigator.serviceWorker?.getRegistration())?.update();
+  location.reload();
+});
+async function revisarVersion() {
+  if (await versionNueva().catch(() => null) && !e.hayNueva) { e.hayNueva = true; if (e.tab === 'hoy') pintar(); }
+}
+// Pide permiso para avisar con la app cerrada. Solo funciona con la app instalada y Chrome decide la hora.
+async function activarAviso() {
+  if (!('Notification' in window) || await Notification.requestPermission() !== 'granted') return false;
+  try { await (await navigator.serviceWorker.ready).periodicSync.register('version', { minInterval: 864e5 }); return true; } catch { return false; }
+}
+const buscarVersion = intentar(async () => {
+  avisar('Buscando…', null);
+  const aviso = await activarAviso();
+  if (await versionNueva()) return await preguntar('Hay una versión nueva', 'Se actualiza en un momento. Tu ropa y tu calendario se conservan.', [['Actualizar ahora', true, 'fuerte']]) && actualizar();
+  avisar(`Ya tienes la última versión (${VERSION}).${aviso ? ' Te avisaré cuando salga otra.' : ''}`);
+});
 
 // ---------- Ajustes y respaldo ----------
 
@@ -668,7 +751,8 @@ function ajustes() {
     chips('Apariencia', [['auto', 'Como el celular'], ['claro', 'Clara'], ['oscuro', 'Oscura']], localStorage.tema ?? 'auto', v => { localStorage.tema = v; aplicarTema(); }),
     chips('Sonidos', [['si', 'Con sonido'], ['no', 'En silencio']], localStorage.sonido ?? 'si', v => { localStorage.sonido = v; sonido('listo'); }),
     h('section', { class: 'pila' }, h('h3', {}, 'Copia de seguridad'), h('p', {}, 'Tu clóset vive solo en este celular. Si borras los datos de Chrome, se pierde. Guarda una copia de vez en cuando.'), boton('Guardar una copia', exportar, 'fuerte ancho'), boton('Recuperar una copia', () => elegirCopia(), 'ancho')),
-    h('section', { class: 'pila' }, h('h3', {}, 'Clima'), h('p', {}, 'Se consulta en Open-Meteo con tu ubicación redondeada a unos 11 km. Es lo único que sale del celular. Tus fotos no se envían a nadie.'), boton('Actualizar mi ubicación', intentar(async () => { await pedirUbicacion(); avisar('Ubicación actualizada.'); }), 'ancho')));
+    h('section', { class: 'pila' }, h('h3', {}, 'Clima'), h('p', {}, 'Se consulta en Open-Meteo con tu ubicación redondeada a unos 11 km. Es lo único que sale del celular. Tus fotos no se envían a nadie.'), boton('Actualizar mi ubicación', intentar(async () => { await pedirUbicacion(); avisar('Ubicación actualizada.'); }), 'ancho')),
+    h('section', { class: 'pila' }, h('h3', {}, 'Actualizaciones'), h('p', {}, `Tienes la versión ${VERSION}. Si aceptas las notificaciones, te aviso cuando salga otra.`), boton('Buscar actualización', buscarVersion, 'ancho')));
 }
 function elegirCopia() {
   const i = h('input', { type: 'file', accept: '.json,application/json' });
@@ -678,12 +762,13 @@ function elegirCopia() {
 
 // ---------- Arranque ----------
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(console.error);
 navigator.storage?.persist?.();
 aplicarTema();
 await cargar();
 pintar();
 recibirCompartido().catch(console.error);
 verTiempo().catch(console.error);
+revisarVersion();
 let dia = hoy();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && dia !== hoy()) { dia = hoy(); cambio(); verTiempo().catch(console.error); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarVersion(); if (!document.hidden && dia !== hoy()) { dia = hoy(); cambio(); verTiempo().catch(console.error); } });
