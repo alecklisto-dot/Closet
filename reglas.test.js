@@ -1,7 +1,7 @@
 // Correr con: node --test app/reglas.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { alternativas, armar, armonia, cambiar, claveDe, complementos, descansaHasta, describir, fechaLocal, nombreColor, paleta, replicar, sumarDias } from './reglas.js';
+import { alternativas, armar, armonia, cambiar, claveDe, complementos, descansaHasta, describir, fechaLocal, nombreColor, paleta, puestas, replicar, sumarDias } from './reglas.js';
 
 const P = (id, tipo, hex, extra = {}) => ({ id, tipo, colores: [hex], corte: 'normal', estampado: false, ocasion: 'casual', clima: 'cualquiera', ...extra });
 const usosDe = (id, ...fechas) => fechas.map(fecha => ({ fecha, prendas: [id] }));
@@ -29,6 +29,16 @@ test('pantalón: 3 usos, aunque sean salteados, y luego 7 días', () => {
   assert.equal(descansaHasta(p, usosDe('jclaro', '2026-12-21', '2026-12-23', '2026-12-24'), hoy), '2026-12-31');
   assert.equal(descansaHasta(p, usosDe('jclaro', '2026-12-21', '2026-12-22', '2026-12-23'), '2026-12-30'), null);
   assert.equal(descansaHasta(p, usosDe('jclaro', '2026-12-10', '2026-12-11', '2026-12-24'), hoy), null, '7 días sin usarse reinician la cuenta');
+});
+
+test('cada prenda puede tener su propio límite de repeticiones', () => {
+  const dos = { ...closet[0], usosMax: 2 };
+  assert.equal(descansaHasta(dos, usosDe('blanca', '2026-12-24'), hoy), null);
+  assert.equal(descansaHasta(dos, usosDe('blanca', '2026-12-22', '2026-12-24'), hoy), '2026-12-31');
+  assert.equal(descansaHasta({ ...closet[0], usosMax: 0 }, usosDe('blanca', '2026-12-23', '2026-12-24', hoy), hoy), null, '0 es sin límite');
+  assert.equal(descansaHasta({ ...closet[4], usosMax: 1 }, usosDe('hverde', hoy), hoy), '2027-01-01', 'también limita lo que no tenía límite');
+  assert.equal(descansaHasta({ ...closet[5], usosMax: 1 }, usosDe('jclaro', '2026-12-24'), hoy), '2026-12-31');
+  assert.equal(puestas(dos, usosDe('blanca', '2026-12-10', '2026-12-24'), hoy), 1);
 });
 
 test('zapatos y hoodies sin límite', () => {

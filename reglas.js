@@ -1,19 +1,19 @@
 // Reglas puras: sin DOM ni base de datos, para poder probarlas con node --test.
 
-// lugar: dónde va en el outfit. descanso: qué regla de repetición aplica.
+// lugar: dónde va en el outfit. usosMax: puestas antes de descansar 7 días; sin él, no hay límite.
 export const TIPOS = {
-  camiseta: { nombre: 'Camiseta', lugar: 'arriba', grupo: 'camiseta', nivel: 0, descanso: 'semana', clima: 'cualquiera' },
-  deportiva: { nombre: 'Camiseta deportiva', lugar: 'arriba', grupo: 'camiseta', nivel: 0, descanso: 'semana', clima: 'calor' },
-  polo: { nombre: 'Polo', lugar: 'arriba', grupo: 'camiseta', nivel: 0, descanso: 'semana', clima: 'cualquiera' },
-  camisa: { nombre: 'Camisa', lugar: 'arriba', grupo: 'camisa', nivel: 1, descanso: 'semana', clima: 'cualquiera' },
+  camiseta: { nombre: 'Camiseta', lugar: 'arriba', grupo: 'camiseta', nivel: 0, usosMax: 1, clima: 'cualquiera' },
+  deportiva: { nombre: 'Camiseta deportiva', lugar: 'arriba', grupo: 'camiseta', nivel: 0, usosMax: 1, clima: 'calor' },
+  polo: { nombre: 'Polo', lugar: 'arriba', grupo: 'camiseta', nivel: 0, usosMax: 1, clima: 'cualquiera' },
+  camisa: { nombre: 'Camisa', lugar: 'arriba', grupo: 'camisa', nivel: 1, usosMax: 1, clima: 'cualquiera' },
   sueter: { nombre: 'Suéter', lugar: 'arriba', grupo: 'abrigo', nivel: 2, clima: 'frio' },
   hoodie: { nombre: 'Hoodie', lugar: 'arriba', grupo: 'abrigo', nivel: 2, clima: 'frio' },
   chaqueta: { nombre: 'Chaqueta', lugar: 'capa', grupo: 'abrigo', nivel: 3, clima: 'frio' },
-  jean: { nombre: 'Jean', lugar: 'abajo', grupo: 'largo', descanso: 'tres', clima: 'cualquiera' },
-  cargo: { nombre: 'Cargo', lugar: 'abajo', grupo: 'largo', descanso: 'tres', clima: 'cualquiera' },
-  tela: { nombre: 'Pantalón de tela', lugar: 'abajo', grupo: 'largo', descanso: 'tres', clima: 'cualquiera' },
-  jogger: { nombre: 'Jogger', lugar: 'abajo', grupo: 'largo', descanso: 'tres', clima: 'cualquiera' },
-  short: { nombre: 'Short', lugar: 'abajo', grupo: 'corto', descanso: 'tres', clima: 'calor' },
+  jean: { nombre: 'Jean', lugar: 'abajo', grupo: 'largo', usosMax: 3, clima: 'cualquiera' },
+  cargo: { nombre: 'Cargo', lugar: 'abajo', grupo: 'largo', usosMax: 3, clima: 'cualquiera' },
+  tela: { nombre: 'Pantalón de tela', lugar: 'abajo', grupo: 'largo', usosMax: 3, clima: 'cualquiera' },
+  jogger: { nombre: 'Jogger', lugar: 'abajo', grupo: 'largo', usosMax: 3, clima: 'cualquiera' },
+  short: { nombre: 'Short', lugar: 'abajo', grupo: 'corto', usosMax: 3, clima: 'calor' },
   tenis: { nombre: 'Tenis', lugar: 'pies', grupo: 'tenis', clima: 'cualquiera' },
   formales: { nombre: 'Zapatos formales', lugar: 'pies', grupo: 'cerrado', clima: 'cualquiera' },
   botas: { nombre: 'Botas', lugar: 'pies', grupo: 'cerrado', clima: 'cualquiera' },
@@ -41,18 +41,21 @@ export function fechasDe(id, usos, hasta) {
   return usos.filter(u => u.fecha <= hasta && u.prendas.includes(id)).map(u => u.fecha).sort();
 }
 
+// Puestas que aguanta antes de descansar: lo elegido para esa prenda (0 es sin límite) o lo normal de su tipo.
+export const usosMax = p => (p.usosMax ?? TIPOS[p.tipo]?.usosMax) || Infinity;
+
+// Puestas desde su último descanso. Siete días sin usarse reinician la cuenta.
+export function puestas(prenda, usos, hoy) {
+  const fechas = fechasDe(prenda.id, usos, hoy);
+  if (!fechas.length || diasEntre(fechas.at(-1), hoy) >= 7) return 0;
+  let cuenta = 1;
+  for (let i = 1; i < fechas.length; i++) cuenta = diasEntre(fechas[i - 1], fechas[i]) >= 7 ? 1 : cuenta + 1;
+  return cuenta;
+}
+
 // null si se puede usar hoy; si no, la fecha en que vuelve a estar libre.
 export function descansaHasta(prenda, usos, hoy) {
-  const regla = TIPOS[prenda.tipo]?.descanso;
-  const fechas = fechasDe(prenda.id, usos, hoy);
-  if (!regla || !fechas.length) return null;
-  const ultima = fechas.at(-1);
-  if (regla === 'tres') {
-    let cuenta = 1;
-    for (let i = 1; i < fechas.length; i++) cuenta = diasEntre(fechas[i - 1], fechas[i]) >= 7 ? 1 : cuenta + 1;
-    if (cuenta < 3) return null;
-  }
-  return diasEntre(ultima, hoy) >= 7 ? null : sumarDias(ultima, 7);
+  return puestas(prenda, usos, hoy) < usosMax(prenda) ? null : sumarDias(fechasDe(prenda.id, usos, hoy).at(-1), 7);
 }
 
 // ---------- Color ----------

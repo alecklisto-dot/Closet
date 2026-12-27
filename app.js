@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import {
   COLORES, LUGARES, NOMBRE_LUGAR, PATRONES, TIPOS, activas, alternativas, armar, busquedaPinterest, cambiar, claveDe, descansaHasta,
-  describir, fechaLocal, fechasDe, nombreColor, piezasDe, replicar,
+  describir, fechaLocal, fechasDe, nombreColor, piezasDe, puestas, replicar, usosMax,
 } from './reglas.js';
 
 const $ = s => document.querySelector(s);
@@ -98,6 +98,8 @@ function chips(titulo, opciones, valor, alElegir) {
 }
 const OCASIONES = [['casual', 'Casual'], ['formal', 'Formal']];
 const CLIMAS = [['calor', 'Calor'], ['templado', 'Templado'], ['frio', 'Frío']];
+// Puestas totales que aguanta: 1 es no repetir, 0 es sin límite.
+const REPETIR = [[1, 'No repetir'], [2, '1 vez más'], [3, '2 veces más'], [4, '3 veces más'], [0, 'Sin límite']];
 const CORTES = [['ajustado', 'Ajustado'], ['normal', 'Normal'], ['ancho', 'Ancho']];
 
 async function cargar() {
@@ -417,13 +419,14 @@ async function formPrenda(prenda, archivo) {
   const pintarForm = () => {
     form.replaceChildren(
       chips('Qué es', Object.entries(TIPOS).map(([v, t]) => [v, t.nombre]), p.tipo, v => {
-        p.tipo = v; p.clima = TIPOS[v].clima; p.ocasion = v === 'formales' ? 'formal' : 'casual'; pintarForm();
+        p.tipo = v; p.clima = TIPOS[v].clima; p.ocasion = v === 'formales' ? 'formal' : 'casual'; delete p.usosMax; pintarForm();
       }),
       muestras,
       ...(p.tipo && TIPOS[p.tipo].lugar !== 'pies' ? [chips('Corte', CORTES, p.corte, v => p.corte = v)] : []),
       chips('Tela', Object.entries(PATRONES), p.patron ?? (p.estampado ? null : 'liso'), v => { p.patron = v; p.estampado = v !== 'liso'; }),
       chips('Para', [...OCASIONES, ['ambas', 'Las dos']], p.ocasion, v => p.ocasion = v),
-      chips('Clima', [['calor', 'Calor'], ['frio', 'Frío'], ['cualquiera', 'Cualquiera']], p.clima, v => p.clima = v));
+      chips('Clima', [['calor', 'Calor'], ['frio', 'Frío'], ['cualquiera', 'Cualquiera']], p.clima, v => p.clima = v),
+      ...(p.tipo ? [h('div', { class: 'pila', style: 'gap:6px' }, chips('Después de usarla un día', REPETIR, usosMax(p) === Infinity ? 0 : usosMax(p), v => p.usosMax = v), h('p', { class: 'nota' }, 'Al llegar a ese límite descansa 7 días. Si pasa 7 días sin usarse, la cuenta empieza de nuevo.'))] : []));
     pintarColores();
   };
   pintarForm();
@@ -552,10 +555,10 @@ const botonBorrar = (p, cerrar) => boton('Borrar prenda', intentar(async () => {
 function verPrenda(p) {
   if (p.pendiente) return formPrenda(p);
   const s = hoja(mayus(describir(p)));
-  const fechas = fechasDe(p.id, e.usos, hoy()), hasta = descansaHasta(p, e.usos, hoy());
+  const fechas = fechasDe(p.id, e.usos, hoy()), hasta = descansaHasta(p, e.usos, hoy()), quedan = usosMax(p) - puestas(p, e.usos, hoy());
   const r = h('div', { class: 'pila' });
   s.poner(h('div', { class: 'previa' }, h('img', { src: url(p.foto), alt: describir(p) })),
-    h('p', {}, fechas.length ? `Te la pusiste ${fechas.length} ${fechas.length === 1 ? 'vez' : 'veces'}. La última, el ${corta(fechas.at(-1))}.` : 'Todavía no te la has puesto.', hasta ? ` Descansa hasta el ${corta(hasta)}.` : ''),
+    h('p', {}, fechas.length ? `Te la pusiste ${fechas.length} ${fechas.length === 1 ? 'vez' : 'veces'}. La última, el ${corta(fechas.at(-1))}.` : 'Todavía no te la has puesto.', hasta ? ` Descansa hasta el ${corta(hasta)}.` : quedan > 0 && quedan < Infinity && fechas.length ? ` Puedes ponértela ${quedan === 1 ? 'una vez' : quedan + ' veces'} antes de que descanse.` : ''),
     r,
     h('div', { class: 'pila' },
       !p.archivada && boton('Combinar con esta', () => {
