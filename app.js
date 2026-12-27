@@ -113,7 +113,7 @@ function tela({ colores: [a, b], patron }) {
 
 function mini(p, onclick, mas = {}) {
   const hasta = descansaHasta(p, e.usos, hoy());
-  const estado = p.pendiente ? 'Pendiente' : hasta ? 'Hasta ' + fechaBonita(hasta, { day: 'numeric', month: 'short' }) : '';
+  const estado = p.pendiente ? 'Pendiente' : hasta ? 'Libre ' + fechaBonita(hasta, { day: 'numeric', month: 'short' }) : '';
   const nombre = p.pendiente ? 'Prenda pendiente' : mayus(describir(p));
   return h(onclick ? 'button' : 'div', { type: onclick && 'button', class: 'prenda', onclick, 'aria-label': nombre + (hasta ? ', descansa hasta ' + corta(hasta) : ''), ...mas },
     h('img', { src: url(p.foto), alt: '', loading: 'lazy' }), estado && h('span', {}, estado));

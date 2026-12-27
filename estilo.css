@@ -6,6 +6,7 @@
 :root {
   --tinta: light-dark(#000, #f2f2f2); --suave: light-dark(#595959, #b3b3b3); --linea: light-dark(#cfcfcf, #4a4a4a);
   --papel: light-dark(#fff, #161616); --mesa: light-dark(#dcdcdc, #4d4d4d); --cinta: #ffd21f; --alerta: light-dark(#a3180f, #ff9d91);
+  --foco: light-dark(#0a5cff, #7fb0ff); --apagado: light-dark(#757575, #8f8f8f);
   --borde: 16px; color-scheme: light dark;
 }
 [data-tema=claro] { color-scheme: light; }
@@ -19,7 +20,7 @@ h2 { font-size: 21px; font-weight: 700; line-height: 1.2; }
 h3 { font-size: 17px; font-weight: 700; }
 button, select, input { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; text-align: inherit; }
-:focus-visible { outline: 3px solid #0a5cff; outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--foco); outline-offset: 2px; }
 img { display: block; max-width: 100%; }
 [hidden] { display: none !important; }
 .nota { color: var(--suave); font-size: 15px; }
@@ -42,6 +43,7 @@ img { display: block; max-width: 100%; }
 .chip { min-height: 42px; padding: 0 13px; border: 1.5px solid var(--linea); border-radius: 6px; background: var(--papel); font-size: 16px; }
 .chip[aria-pressed=true] { background: var(--cinta); border-color: var(--tinta); color: #000; font-weight: 600; }
 
+/* svh y no dvh: así nada salta cuando Chrome esconde la barra de direcciones. */
 /* Outfit extendido sobre la mesa */
 .carril { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 0 var(--borde); scroll-padding: 0 var(--borde); scrollbar-width: none; }
 .carril > * { flex: 0 0 min(88%, 430px); scroll-snap-align: start; }
@@ -60,6 +62,7 @@ img { display: block; max-width: 100%; }
 /* Muestras de tela con borde dentado, como las de las tiendas */
 .muestras { display: flex; }
 .muestra { flex: 1; min-width: 0; filter: drop-shadow(0 0 .7px var(--suave)); font-size: 14px; line-height: 1.2; }
+.muestra + .muestra { margin-left: 8px; }
 .muestra i { display: block; height: 38px; margin-bottom: 5px;
   --d: 5px;
   mask: linear-gradient(#000 0 0) center / 100% calc(100% - var(--d) * 2) no-repeat, conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--d) * 2) var(--d) repeat-x, conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / calc(var(--d) * 2) var(--d) repeat-x;
@@ -69,7 +72,7 @@ img { display: block; max-width: 100%; }
 .prenda { background: var(--mesa); border-radius: 4px; aspect-ratio: 4 / 5; position: relative; overflow: hidden; width: 100%; }
 .prenda img { position: absolute; inset: 6%; width: 88%; height: 88%; object-fit: contain; }
 .prenda.foto img { inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.prenda span { position: absolute; left: 0; bottom: 0; background: var(--papel); font-size: 13px; line-height: 1.2; white-space: nowrap; padding: 3px 6px 2px 3px; border-top-right-radius: 4px; }
+.prenda span { position: absolute; left: 0; bottom: 0; background: var(--papel); font-size: 14px; line-height: 1.2; white-space: nowrap; padding: 3px 6px 2px 3px; border-top-right-radius: 4px; }
 .prenda[aria-pressed=true] { outline: 4px solid var(--cinta); box-shadow: inset 0 0 0 2px #000; }
 .minis { display: flex; gap: 6px; overflow-x: auto; }
 .minis .prenda { flex: 0 0 72px; }
@@ -79,7 +82,7 @@ img { display: block; max-width: 100%; }
 .dia { aspect-ratio: 3 / 4; border-radius: 4px; border: 1px solid var(--linea); position: relative; font-size: 14px; padding: 2px 5px; overflow: hidden; display: block; vertical-align: top; }
 .dia.usado { background: var(--mesa); border-color: var(--mesa); }
 .dia.hoy { border: 2px solid var(--tinta); }
-.dia:disabled { color: #8a8a8a; cursor: default; }
+.dia:disabled { color: var(--apagado); cursor: default; }
 .dia img { position: absolute; left: 8%; bottom: 4%; width: 84%; height: 62%; object-fit: contain; }
 .dia em { position: absolute; inset: 2px 0 auto 0; padding-left: 5px; font-style: normal; }
 
@@ -90,16 +93,16 @@ img { display: block; max-width: 100%; }
 #nav button[aria-current=page] span { background: var(--cinta); color: #000; }
 
 dialog { border: 0; padding: 0; width: 100%; max-width: 560px; height: 100dvh; max-height: 100dvh; margin: 0 auto; background: var(--papel); color: inherit; }
-dialog.corto { height: fit-content; max-height: 90dvh; margin: auto auto 0; border-radius: 10px 10px 0 0; }
+dialog.corto { height: fit-content; max-height: 90svh; margin: auto auto 0; border-radius: 10px 10px 0 0; }
 dialog::backdrop { background: rgb(0 0 0 / .55); }
 dialog > header { position: sticky; top: 0; z-index: 4; background: var(--papel); display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px var(--borde); border-bottom: 1px solid var(--linea); }
 dialog > div { padding: 16px var(--borde) calc(28px + env(safe-area-inset-bottom)); display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
 
-.previa { background: var(--mesa); border-radius: 4px; height: 38dvh; display: grid; place-items: center; overflow: hidden; }
+.previa { background: var(--mesa); border-radius: 4px; height: 38svh; display: grid; place-items: center; overflow: hidden; }
 .previa img { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
 progress { width: 100%; height: 10px; accent-color: var(--tinta); }
-.color { width: 44px; height: 44px; border-radius: 4px; border: 1px solid #8a8a8a; position: relative; }
-.color[aria-pressed=true]::after { content: attr(data-n); position: absolute; right: -5px; top: -7px; min-width: 21px; height: 21px; line-height: 21px; border-radius: 11px; background: var(--cinta); border: 1.5px solid #000; box-sizing: content-box; text-align: center; color: #000; font-size: 13px; font-weight: 700; }
+.color { width: 44px; height: 44px; border-radius: 4px; border: 1px solid var(--apagado); position: relative; }
+.color[aria-pressed=true]::after { content: attr(data-n); position: absolute; right: -5px; top: -7px; min-width: 21px; height: 21px; line-height: 21px; border-radius: 11px; background: var(--cinta); border: 1.5px solid #000; box-sizing: content-box; text-align: center; color: #000; font-size: 14px; font-weight: 700; }
 .pin { position: relative; touch-action: manipulation; width: 100%; cursor: crosshair; }
 .pin img { width: 100%; }
 .punto { position: absolute; width: 30px; height: 30px; margin: -15px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 2px #000; font-size: 14px; font-weight: 700; display: grid; place-items: center; pointer-events: none; }
@@ -128,7 +131,7 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--tinta); fl
 .complementos i { width: 26px; height: 26px; border-radius: 4px; border: 1px solid var(--suave); flex: none; }
 .complementos b, .complementos small { display: block; } .complementos small { font-size: 14px; color: var(--suave); }
 .lienzo-gotero { position: relative; justify-self: center; line-height: 0; }
-.gotero { max-width: 100%; max-height: 52dvh; background: var(--mesa); border-radius: 4px; touch-action: none; cursor: crosshair; }
+.gotero { max-width: 100%; max-height: 52svh; background: var(--mesa); border-radius: 4px; touch-action: none; cursor: crosshair; }
 .mira { position: absolute; width: 26px; height: 26px; margin: -13px; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px #000, inset 0 0 0 1px #000; pointer-events: none; }
 .lectura { display: flex; align-items: center; gap: 12px; font-weight: 600; }
 .lupa { width: 90px; height: 90px; flex: none; image-rendering: pixelated; background: var(--mesa); border: 2px solid var(--tinta); border-radius: 50%; }
