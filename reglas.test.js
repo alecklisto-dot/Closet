@@ -70,6 +70,22 @@ test('no sugiere prendas en descanso si hay libres; si no hay, la más antigua y
   assert.deepEqual(r.outfits[0].avisos, [{ id: 'blanca', hasta: '2026-12-27' }]);
 });
 
+test('lo no disponible no se sugiere ese día, ni siendo lo único, y vuelve al siguiente', () => {
+  const sin = (...x) => closet.map(p => x.includes(p.id) ? { ...p, noDisponible: hoy } : p);
+  const usadas = r => r.outfits.flatMap(o => Object.values(ids(o)));
+  assert.ok(usadas(armar({ ...base, closet, n: 99 })).includes('jclaro'));
+  assert.ok(!usadas(armar({ ...base, closet: sin('jclaro'), n: 99 })).includes('jclaro'));
+  assert.ok(usadas(armar({ ...base, hoy: sumarDias(hoy, 1), closet: sin('jclaro'), n: 99 })).includes('jclaro'));
+  assert.deepEqual(armar({ ...base, closet: sin('jclaro', 'jgris', 'cnegro') }).falta, ['abajo']);
+  // las demás descansan: sale la más antigua de ellas, no la marcada
+  const usos = [{ fecha: '2026-12-24', prendas: ['blanca', 'barca', 'rayas'] }];
+  assert.ok(!usadas(armar({ ...base, clima: 'calor', usos, closet: sin('negra'), n: 99 })).includes('negra'));
+  const o = armar({ ...base, closet, n: 1 }).outfits[0];
+  assert.ok(!alternativas(o, 'pies', { ...base, closet: sin('tblancos', 'tnegros') }).length);
+  assert.notEqual(replicar(pinBarca, { ...base, closet: sin('barca') }).piezas.arriba.id, 'barca');
+  assert.equal(replicar({ piezas: [closet[0]] }, { ...base, closet: sin('tblancos', 'tnegros') }).piezas.pies, undefined);
+});
+
 test('respeta ocasión y clima, y dice qué falta', () => {
   const r = armar({ ...base, closet, ocasion: 'formal' });
   assert.deepEqual(r, { outfits: [], falta: ['arriba', 'abajo', 'pies'] });

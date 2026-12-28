@@ -12,6 +12,8 @@ Una app para el celular que arma outfits con tu propia ropa. Le tomas una foto a
 - **Replicar un look de Pinterest:** compartes la imagen, marcas cada prenda y la app busca lo más parecido en tu clóset.
 - **Combinar una prenda** que ya elegiste.
 - **No repetir:** las camisetas descansan una semana y los pantalones, después de tres usos. Puedes cambiarlo en cada prenda.
+- **Apartar una prenda por hoy** si no está disponible: no se sugiere y al día siguiente vuelve sola.
+- **Buscar en el clóset** y marcar tus favoritas.
 - **Ver en el calendario** qué te pusiste cada día y corregirlo.
 - **Retocar el recorte** con el dedo y tomar el color exacto con un gotero.
 

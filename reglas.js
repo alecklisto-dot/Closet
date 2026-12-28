@@ -137,6 +137,8 @@ export function describir(p) {
 const sirveOcasion = (p, ocasion) => p.ocasion === 'ambas' || p.ocasion === ocasion;
 const sirveClima = (p, clima) => p.clima === 'cualquiera' || clima === 'templado' || p.clima === clima;
 export const activas = closet => closet.filter(p => !p.archivada && !p.pendiente);
+// Las que se pueden sugerir: la marca de "no disponible" guarda la fecha y al día siguiente ya no cuenta.
+export const sugeribles = (closet, hoy) => activas(closet).filter(p => p.noDisponible !== hoy);
 export const piezasDe = outfit => LUGARES.map(l => outfit.piezas[l]).filter(Boolean);
 export const claveDe = outfit => piezasDe(outfit).map(p => p.id).join('|');
 
@@ -241,7 +243,7 @@ function disponibles(lista, usos, hoy) {
 
 // opciones: { closet, usos, hoy, ocasion, clima, refs, fija, vistos: Set, n }
 export function armar({ closet, usos, hoy, ocasion, clima, refs = [], fija = null, vistos = new Set(), n = 3 }) {
-  const aptas = activas(closet).filter(p => p.id !== fija?.id && sirveOcasion(p, ocasion) && sirveClima(p, clima));
+  const aptas = sugeribles(closet, hoy).filter(p => p.id !== fija?.id && sirveOcasion(p, ocasion) && sirveClima(p, clima));
   const lugarFija = fija && TIPOS[fija.tipo].lugar;
   const op = {};
   for (const l of ['arriba', 'abajo', 'pies']) op[l] = l === lugarFija ? [fija] : disponibles(aptas.filter(p => TIPOS[p.tipo].lugar === l), usos, hoy);
@@ -288,7 +290,7 @@ export function armar({ closet, usos, hoy, ocasion, clima, refs = [], fija = nul
 // Prendas para poner en un lugar del outfit, de mejor a peor, dejando el resto igual.
 export function alternativas(outfit, lugar, { closet, usos, hoy, ocasion, clima }) {
   const base = outfit.piezas.arriba;
-  return activas(closet)
+  return sugeribles(closet, hoy)
     .filter(p => lugar === 'capa' ? base && puedeSerCapa(p, base) : TIPOS[p.tipo].lugar === lugar)
     .filter(p => !piezasDe(outfit).some(x => x.id === p.id))
     .filter(p => (!ocasion || sirveOcasion(p, ocasion)) && (!clima || sirveClima(p, clima)))
@@ -304,7 +306,7 @@ export function replicar(ref, { closet, usos, hoy, ocasion = 'casual' }) {
   for (const l of ['arriba', 'capa', 'abajo', 'pies'].filter(l => pide[l])) {
     const pieza = pide[l];
     const debajo = l === 'arriba' && pide.capa ? p => TIPOS[p.tipo].nivel < TIPOS[pide.capa.tipo].nivel : () => true; // si no, no cabría la capa encima
-    const lista = activas(closet).filter(p => !usadas.has(p.id) && debajo(p))
+    const lista = sugeribles(closet, hoy).filter(p => !usadas.has(p.id) && debajo(p))
       .filter(p => l === 'capa' ? (piezas.arriba ? puedeSerCapa(p, piezas.arriba) : TIPOS[p.tipo].nivel > 0) : l === 'arriba' ? TIPOS[p.tipo].lugar === 'arriba' || p.tipo === pieza.tipo : TIPOS[p.tipo].lugar === l)
       .map(p => ({ p, v: parecido(pieza, p), hasta: descansaHasta(p, usos, hoy) })).sort((a, b) => b.v - a.v);
     if (!lista.length) { notas.push({ lugar: l, clase: 'falta', pieza }); continue; }
@@ -315,7 +317,7 @@ export function replicar(ref, { closet, usos, hoy, ocasion = 'casual' }) {
   }
   // Si el pin no muestra los zapatos, por ejemplo, se completa por color.
   for (const l of ['arriba', 'abajo', 'pies'].filter(l => !pide[l])) {
-    const lista = disponibles(activas(closet).filter(p => TIPOS[p.tipo].lugar === l && sirveOcasion(p, ocasion) && (l !== 'arriba' || !piezas.capa || puedeSerCapa(piezas.capa, p))), usos, hoy);
+    const lista = disponibles(sugeribles(closet, hoy).filter(p => TIPOS[p.tipo].lugar === l && sirveOcasion(p, ocasion) && (l !== 'arriba' || !piezas.capa || puedeSerCapa(piezas.capa, p))), usos, hoy);
     if (lista.length) piezas[l] = lista.reduce((m, p) => puntajeColor({ ...piezas, [l]: p }) > puntajeColor({ ...piezas, [l]: m }) ? p : m);
     else notas.push({ lugar: l, clase: 'falta' });
   }

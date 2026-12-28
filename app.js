@@ -5,7 +5,7 @@ import {
 } from './reglas.js';
 
 const $ = s => document.querySelector(s);
-const e = { tab: 'hoy', ocasion: 'casual', clima: null, tiempo: null, prendas: [], usos: [], refs: [], vistos: new Set(), outfits: null, falta: [], filtro: 'todo', mes: null };
+const e = { tab: 'hoy', ocasion: 'casual', clima: null, tiempo: null, prendas: [], usos: [], refs: [], vistos: new Set(), outfits: null, falta: [], filtro: 'todo', mes: null, busca: '' };
 const hoy = () => fechaLocal();
 const mayus = s => s[0].toUpperCase() + s.slice(1);
 const fechaBonita = (f, op = { weekday: 'long', day: 'numeric', month: 'long' }) => { const [a, m, d] = f.split('-'); return new Date(a, m - 1, d).toLocaleDateString('es', op); };
@@ -81,11 +81,25 @@ function hoja(titulo, { corto = false, alCerrar } = {}) {
   document.body.append(d); d.showModal();
   return { cuerpo, cerrar: () => d.close(), poner: (...x) => cuerpo.replaceChildren(...x.flat(3).filter(Boolean)) };
 }
+// Para lo que no se puede deshacer: se llena mientras lo mantienes presionado y soltar antes lo cancela.
+function mantener(texto, listo) {
+  let espera;
+  const b = boton(texto, ev => ev.detail || listo(), 'ancho peligro mantener'); // sin detail, el clic viene de un lector de pantalla
+  const parar = () => { clearTimeout(espera); espera = null; b.classList.remove('llenando'); };
+  const empezar = () => { if (espera) return; b.classList.add('llenando'); espera = setTimeout(() => { parar(); listo(); }, 900); };
+  const tecla = ev => [' ', 'Enter'].includes(ev.key) && (ev.preventDefault(), true);
+  b.addEventListener('pointerdown', ev => ev.button || empezar());
+  for (const t of ['pointerup', 'pointerleave', 'pointercancel', 'blur']) b.addEventListener(t, parar);
+  b.addEventListener('keydown', ev => tecla(ev) && !ev.repeat && empezar());
+  b.addEventListener('keyup', ev => tecla(ev) && parar());
+  b.addEventListener('contextmenu', ev => ev.preventDefault());
+  return b;
+}
 // Devuelve el valor elegido, o null si cierra sin elegir.
 const preguntar = (titulo, texto, opciones) => new Promise(si => {
   let r = null;
   const s = hoja(titulo, { corto: true, alCerrar: () => si(r) });
-  s.poner(h('p', {}, texto), h('div', { class: 'pila' }, opciones.map(([t, v, c]) => boton(t, () => { r = v; s.cerrar(); }, 'ancho ' + (c ?? '')))));
+  s.poner(h('p', {}, texto), h('div', { class: 'pila' }, opciones.map(([t, v, c]) => { const elegir = () => { r = v; s.cerrar(); }; return c === 'mantener' ? mantener(t, elegir) : boton(t, elegir, 'ancho ' + (c ?? '')); })));
 });
 
 function chips(titulo, opciones, valor, alElegir) {
@@ -111,6 +125,9 @@ const buscar = id => e.prendas.find(p => p.id === id);
 const usoDe = f => e.usos.find(u => u.fecha === f)?.prendas.map(buscar).filter(Boolean) ?? [];
 const clima = () => e.clima ?? e.tiempo?.clase ?? 'templado';
 const ctx = () => ({ closet: e.prendas, usos: e.usos, hoy: hoy(), ocasion: e.ocasion, clima: clima(), refs: e.refs });
+// Prendas de un lugar marcadas hoy como no disponibles: si faltan por eso, no es que no las tenga.
+const apartadas = l => activas(e.prendas).filter(p => p.noDisponible === hoy() && (!l || TIPOS[p.tipo].lugar === l || (l === 'capa' && TIPOS[p.tipo].nivel > 0)));
+const textoFalta = falta => `Para ${e.ocasion} con este clima ${falta.some(l => apartadas(l).length) ? 'no tienes disponible' : 'te falta'}: ${lista(falta.map(l => NOMBRE_LUGAR[l]))}.`;
 const guardarDia = (fecha, ids) => ids.length ? db.poner('usos', { fecha, prendas: [...new Set(ids)] }) : db.borrar('usos', fecha);
 
 // La muestra de color dibuja las rayas o los cuadros con sus dos colores.
@@ -122,15 +139,16 @@ function tela({ colores: [a, b], patron }) {
 
 function mini(p, onclick, mas = {}) {
   const hasta = descansaHasta(p, e.usos, hoy());
-  const estado = p.pendiente ? 'Pendiente' : hasta ? 'Libre ' + fechaBonita(hasta, { day: 'numeric', month: 'short' }) : '';
+  const fuera = p.noDisponible === hoy();
+  const estado = p.pendiente ? 'Pendiente' : fuera ? 'Hoy no' : hasta ? 'Libre ' + fechaBonita(hasta, { day: 'numeric', month: 'short' }) : '';
   const nombre = p.pendiente ? 'Prenda pendiente' : mayus(describir(p));
-  return h(onclick ? 'button' : 'div', { type: onclick && 'button', class: 'prenda', 'data-prenda': p.id, onclick, 'aria-label': nombre + (hasta ? ', descansa hasta ' + corta(hasta) : ''), ...mas },
+  return h(onclick ? 'button' : 'div', { type: onclick && 'button', class: 'prenda', 'data-prenda': p.id, onclick, 'aria-label': nombre + (fuera ? ', no disponible hoy' : '') + (hasta ? ', descansa hasta ' + corta(hasta) : ''), ...mas },
     h('img', { src: url(p.foto), alt: '', loading: 'lazy' }), estado && h('span', {}, estado));
 }
 
 // ---------- Outfit ----------
 
-function tarjeta(o, { alCambiar, alUsar }) {
+function tarjeta(o, { alCambiar, alUsar, alApartar }) {
   const t = h('article', { class: 'outfit' });
   const pintarT = () => {
     const mesa = h('div', { class: 'mesa' + (o.piezas.capa ? ' con-capa' : '') });
@@ -147,7 +165,12 @@ function tarjeta(o, { alCambiar, alUsar }) {
       o.complementos.length > 0 && h('ul', { class: 'complementos', 'aria-label': 'Complementos' }, o.complementos.map(c => h('li', {}, h('i', { color: c.hex }), h('span', {}, h('b', {}, `${c.que} ${c.color}`), h('small', {}, mayus(c.porque) + '.'))))),
       h('p', { class: 'nota' }, 'Accesorio: ' + o.accesorio + '.'),
       boton('Me lo pongo', intentar(async () => { if (await ponerse(piezas)) alUsar?.(); }), 'fuerte ancho'),
-      o.piezas.arriba && !o.piezas.capa && h('button', { type: 'button', class: 'enlace', onclick: () => elegirPieza(o, 'capa', n => { o = n; alCambiar?.(n); pintarT(); }) }, 'Agregar una capa encima')].filter(Boolean));
+      o.piezas.arriba && !o.piezas.capa && h('button', { type: 'button', class: 'enlace', onclick: () => elegirPieza(o, 'capa', n => { o = n; alCambiar?.(n); pintarT(); }) }, 'Agregar una capa encima'),
+      h('button', { type: 'button', class: 'enlace', onclick: intentar(async () => {
+        const p = await preguntar('¿Qué prenda no está disponible?', 'Hoy no la vuelvo a sugerir. Mañana la tomo en cuenta otra vez.', piezas.map(p => [mayus(describir(p)), p]));
+        if (!p) return;
+        await marcarDisponible(p, false); alApartar?.(p); avisar(`Hoy no sugiero tu ${describir(p)}.`);
+      }) }, 'Una prenda no está disponible')].filter(Boolean));
   };
   pintarT();
   return t;
@@ -155,7 +178,7 @@ function tarjeta(o, { alCambiar, alUsar }) {
 
 function notaRef(n) {
   const quiere = n.pieza && describir(n.pieza);
-  const texto = n.clase === 'falta' ? (quiere ? `La referencia lleva ${quiere} y no tienes nada parecido.` : `Te falta registrar: ${NOMBRE_LUGAR[n.lugar]}.`)
+  const texto = n.clase === 'falta' ? (quiere ? `La referencia lleva ${quiere} y no tienes nada parecido${apartadas(n.lugar).length ? ' disponible hoy' : ''}.` : `${apartadas(n.lugar).length ? 'Hoy no tienes disponible' : 'Te falta registrar'}: ${NOMBRE_LUGAR[n.lugar]}.`)
     : n.clase === 'reemplazo' ? `La referencia lleva ${quiere}. Lo más parecido que tienes libre: ${describir(n.prenda)}.`
       : `Tu ${describir(n.prenda)} se parece más, pero descansa hasta el ${corta(n.hasta)}.`;
   return h('p', {}, texto);
@@ -166,7 +189,7 @@ function elegirPieza(o, lugar, listo) {
   const alt = alternativas(o, lugar, o.notas ? { ...ctx(), ocasion: null, clima: null } : ctx());
   const poner = p => { listo({ ...cambiar(o, lugar, p, ctx()), notas: o.notas?.filter(n => n.lugar !== lugar) }); s.cerrar(); };
   s.poner(
-    alt.length ? h('p', { class: 'nota' }, 'Primero las que mejor combinan. Las que tienen fecha están en descanso.') : h('p', {}, lugar === 'capa' ? 'No tienes otra prenda que vaya encima de esta.' : 'No tienes otra que sirva para este clima y ocasión.'),
+    alt.length ? h('p', { class: 'nota' }, 'Primero las que mejor combinan. Las que tienen fecha están en descanso.') : h('p', {}, lugar === 'capa' ? 'No tienes otra prenda disponible que vaya encima de esta.' : 'No tienes otra disponible que sirva para este clima y ocasión.'),
     h('div', { class: 'rejilla' }, alt.map(a => mini(a.prenda, () => poner(a.prenda)))),
     lugar === 'capa' && o.piezas.capa && boton('Quitar la capa', () => poner(undefined), 'ancho'));
 }
@@ -186,11 +209,21 @@ async function ponerse(piezas) {
   return true;
 }
 
-function generar() {
-  const r = armar({ ...ctx(), vistos: e.vistos });
-  if (!r.outfits.length && e.vistos.size) { e.vistos.clear(); Object.assign(r, armar(ctx())); avisar('Ya viste todas las combinaciones. Empezamos otra vez.', null); }
+// quedan: outfits que siguen en pantalla; se completa hasta 3.
+function generar(quedan = []) {
+  const n = 3 - quedan.length, r = armar({ ...ctx(), vistos: e.vistos, n });
+  if (n && !r.outfits.length && e.vistos.size) { e.vistos = new Set(quedan.map(claveDe)); Object.assign(r, armar({ ...ctx(), vistos: e.vistos, n })); avisar('Ya viste todas las combinaciones. Empezamos otra vez.', null); }
   r.outfits.forEach(o => e.vistos.add(claveDe(o)));
-  e.outfits = r.outfits; e.falta = r.falta;
+  e.outfits = [...quedan, ...r.outfits]; e.falta = r.falta;
+}
+const verOtros = () => { generar(); pintar(); $('#vista .carril')?.scrollTo(0, 0); };
+
+async function marcarDisponible(p, si) {
+  await db.poner('prendas', { ...buscar(p.id), noDisponible: si ? undefined : hoy() });
+  if (si) return cambio();
+  await cargar();
+  if (e.outfits) generar(e.outfits.filter(o => !piezasDe(o).some(x => x.id === p.id)));
+  pintar();
 }
 
 // ---------- Mimimi ----------
@@ -224,26 +257,40 @@ const vistas = {
         chips('', CLIMAS, clima(), otra(v => e.clima = v)),
         t ? h('p', { class: 'nota' }, `Sensación de ${t.min}° a ${t.max}° hoy${t.lluvia >= 50 ? `, con ${t.lluvia} % de probabilidad de lluvia` : ''}.`)
           : h('button', { type: 'button', class: 'enlace', onclick: intentar(pedirUbicacion) }, 'Usar el clima de donde estoy'),
-        hay > 0 && e.falta.length > 0 && h('p', { class: 'alerta' }, `Para ${e.ocasion} con este clima te falta: ${lista(e.falta.map(l => NOMBRE_LUGAR[l]))}.`),
+        hay > 0 && e.falta.length > 0 && h('p', { class: 'alerta' }, textoFalta(e.falta)),
+        apartadas().length > 0 && h('div', { class: 'pila' }, h('h3', {}, 'Hoy no están disponibles'), h('div', { class: 'minis' }, apartadas().map(p => mini(p, () => verPrenda(p))))),
         !hay && h('div', { class: 'pila' }, h('h2', {}, 'Empieza con lo que llevas puesto hoy'), h('p', {}, 'Registra una prenda de arriba, un pantalón y unos zapatos, y aquí te saldrán outfits.'), boton('Registrar una prenda', () => nuevaPrenda(), 'fuerte ancho')),
-        clima() === 'frio' && e.outfits.some(o => o.piezas.arriba && TIPOS[o.piezas.arriba.tipo].nivel < 2 && !o.piezas.capa) && h('p', { class: 'alerta' }, 'Hace frío y no tienes nada abrigado para ponerte encima.')),
+        clima() === 'frio' && e.outfits.some(o => o.piezas.arriba && TIPOS[o.piezas.arriba.tipo].nivel < 2 && !o.piezas.capa) && h('p', { class: 'alerta' }, `Hace frío y no tienes nada abrigado${apartadas('capa').length ? ' disponible' : ''} para ponerte encima.`)),
       e.outfits.length > 0 && h('div', { class: 'pila', style: 'margin-top:14px' },
         h('div', { class: 'carril', tabindex: '0', role: 'region', 'aria-label': 'Outfits sugeridos' }, e.outfits.map((o, i) => tarjeta(o, { alCambiar: n => e.outfits[i] = n }))),
-        h('div', { class: 'bloque' }, boton('Ver otros 3', () => { generar(); pintar(); document.querySelector('.carril')?.scrollTo(0, 0); }, 'ancho'))),
+        h('div', { class: 'bloque' }, boton('Ver otros 3', verOtros, 'ancho'))),
     ];
   },
 
   closet() {
-    const F = [['todo', 'Todo'], ['arriba', 'Arriba'], ['abajo', 'Abajo'], ['pies', 'Zapatos'], ['pendiente', 'Pendientes'], ['archivada', 'Archivadas']];
-    const ve = p => e.filtro === 'archivada' ? p.archivada : !p.archivada && (e.filtro === 'todo' || (e.filtro === 'pendiente' ? p.pendiente : !p.pendiente && (TIPOS[p.tipo].lugar === e.filtro || (e.filtro === 'arriba' && TIPOS[p.tipo].lugar === 'capa'))));
-    const ps = e.prendas.filter(ve);
+    const F = [['todo', 'Todo'], ['arriba', 'Arriba'], ['abajo', 'Abajo'], ['pies', 'Zapatos'], ['favorita', 'Favoritas'], ['pendiente', 'Pendientes'], ['archivada', 'Archivadas']];
+    const ve = p => e.filtro === 'archivada' ? p.archivada : !p.archivada && (e.filtro === 'todo' || (['pendiente', 'favorita'].includes(e.filtro) ? p[e.filtro] : !p.pendiente && (TIPOS[p.tipo].lugar === e.filtro || (e.filtro === 'arriba' && TIPOS[p.tipo].lugar === 'capa'))));
+    const ps = e.prendas.filter(ve), plano = t => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    const rejilla = h('div', { class: 'rejilla' }), nada = h('p', { role: 'status' });
+    const llenar = () => {
+      const palabras = plano(e.busca).split(' ').filter(Boolean);
+      const hay = ps.filter(p => { const t = plano(p.pendiente ? 'pendiente' : describir(p)); return palabras.every(q => t.includes(q)); });
+      rejilla.replaceChildren(...hay.map(p => mini(p, () => p.pendiente ? formPrenda(p) : verPrenda(p))));
+      nada.textContent = hay.length ? '' : ps.length ? `Nada coincide con "${e.busca}".` : 'No hay prendas aquí.';
+    };
+    const campo = h('input', { type: 'search', placeholder: 'Buscar: camisa azul', 'aria-label': 'Buscar en el clóset', value: e.busca, oninput: () => { e.busca = campo.value; llenar(); } });
+    const buscador = h('div', { class: 'buscador' + (e.busca ? ' abierto' : '') }, h('button', { type: 'button', 'aria-label': 'Buscar', 'aria-expanded': String(!!e.busca), onclick: ev => {
+      const abierto = buscador.classList.toggle('abierto');
+      ev.currentTarget.setAttribute('aria-expanded', String(abierto));
+      if (abierto) campo.focus(); else { campo.value = e.busca = ''; llenar(); }
+    } }), campo);
+    llenar();
     return [
       cabeza('Clóset'),
       h('div', { class: 'bloque pila' },
         boton('Registrar una prenda', () => nuevaPrenda(), 'fuerte ancho'),
-        e.prendas.length > 0 && chips('', F.filter(([v]) => !['pendiente', 'archivada'].includes(v) || v === e.filtro || e.prendas.some(p => p[v])), e.filtro, v => { e.filtro = v; pintar(); }),
-        ps.length ? h('div', { class: 'rejilla' }, ps.map(p => mini(p, () => p.pendiente ? formPrenda(p) : verPrenda(p))))
-          : h('p', {}, e.prendas.length ? 'No hay prendas aquí.' : 'Todavía no hay ropa. Cada vez que te pongas algo nuevo, tómale una foto y queda guardado.')),
+        e.prendas.length > 0 && chips('', F.filter(([v]) => !['favorita', 'pendiente', 'archivada'].includes(v) || v === e.filtro || e.prendas.some(p => p[v])), e.filtro, v => { e.filtro = v; pintar(); }),
+        ...(e.prendas.length ? [buscador, nada, rejilla] : [h('p', {}, 'Todavía no hay ropa. Cada vez que te pongas algo nuevo, tómale una foto y queda guardado.')])),
     ];
   },
 
@@ -279,11 +326,14 @@ const vistas = {
 const cabeza = t => h('header', { class: 'cabeza' }, h('h1', {}, t), h('button', { type: 'button', class: 'enlace', onclick: ajustes }, 'Ajustes'));
 
 const PESTANAS = [['hoy', 'Hoy'], ['closet', 'Clóset'], ['refs', 'Refs'], ['calendario', 'Días']];
+// Se crea una sola vez para que la marca amarilla se deslice de una pestaña a otra.
+$('#nav').append(h('i', { 'aria-hidden': 'true' }), ...PESTANAS.map(([v, t]) => h('button', { type: 'button', onclick: () => irA(v) }, h('span', {}, t))));
 function pintar() {
   $('#vista').replaceChildren(...vistas[e.tab]().filter(Boolean));
   if (e.hayNueva && e.tab === 'hoy') $('.cabeza').after(h('div', { class: 'novedad' }, h('p', {}, 'Hay una versión nueva.'), boton('Actualizar', actualizar)));
-  $('#nav').replaceChildren(...PESTANAS.map(([v, t]) =>
-    h('button', { type: 'button', 'aria-current': v === e.tab && 'page', onclick: () => irA(v) }, h('span', {}, t))));
+  const i = PESTANAS.findIndex(([v]) => v === e.tab);
+  $('#nav').style.setProperty('--i', i);
+  $('#nav').querySelectorAll('button').forEach((b, j) => j === i ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
 }
 
 const sinMovimiento = matchMedia('(prefers-reduced-motion: reduce)');
@@ -297,9 +347,13 @@ function irA(nueva) {
 
 // ---------- Gestos ----------
 
-function menuRapido(titulo, editar, borrar) {
+function menuRapido(desde, titulo, editar, borrar) {
   const s = hoja(titulo, { corto: true });
   s.poner(h('div', { class: 'pila' }, boton('Editar', () => { s.cerrar(); editar(); }, 'ancho'), borrar(s.cerrar)));
+  if (sinMovimiento.matches) return;
+  // Sale de la prenda que mantuviste presionada.
+  const d = s.cuerpo.parentElement, a = desde.getBoundingClientRect(), b = d.getBoundingClientRect();
+  d.animate([{ transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px, ${a.y + a.height / 2 - b.y - b.height / 2}px) scale(${a.width / b.width}, ${a.height / b.height})`, opacity: .3 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2, 1.2, .4, 1)' });
 }
 let gesto = null;
 const soltar = () => { clearTimeout(gesto?.espera); gesto = null; };
@@ -307,12 +361,12 @@ $('#vista').addEventListener('pointerdown', ev => {
   soltar();
   if (!ev.isPrimary || ev.button) return;
   gesto = { x: ev.clientX, y: ev.clientY, carril: ev.target.closest('.carril, .minis') };
-  const { prenda, ref } = ev.target.closest('.prenda')?.dataset ?? {};
+  const cuadro = ev.target.closest('.prenda'), { prenda, ref } = cuadro?.dataset ?? {};
   const p = prenda && buscar(prenda), r = ref && e.refs.find(x => x.id === ref);
   if (p || r) gesto.espera = setTimeout(() => {
     soltar(); ignorarClic = true; sonido('toque');
-    if (p) menuRapido(p.pendiente ? 'Prenda pendiente' : mayus(describir(p)), () => formPrenda(p), c => botonBorrar(p, c));
-    else menuRapido('Referencia', intentar(() => formRef(r)), c => botonBorrarRef(r, c));
+    if (p) menuRapido(cuadro, p.pendiente ? 'Prenda pendiente' : mayus(describir(p)), () => formPrenda(p), c => botonBorrar(p, c));
+    else menuRapido(cuadro, 'Referencia', intentar(() => formRef(r)), c => botonBorrarRef(r, c));
   }, 500);
 });
 $('#vista').addEventListener('pointermove', ev => gesto && Math.hypot(ev.clientX - gesto.x, ev.clientY - gesto.y) > 10 && clearTimeout(gesto.espera));
@@ -328,6 +382,45 @@ $('#vista').addEventListener('pointerup', ev => {
 });
 $('#vista').addEventListener('pointercancel', soltar);
 $('#vista').addEventListener('contextmenu', ev => ev.target.closest('.prenda') && ev.preventDefault());
+
+// Los outfits se inclinan según la velocidad con que los arrastras y se enderezan al parar.
+let carrilAntes = { x: 0, t: 0 }, enderezar;
+document.addEventListener('scroll', ev => {
+  const c = ev.target;
+  if (sinMovimiento.matches || !c.classList?.contains('carril')) return;
+  const { x, t, de } = carrilAntes, ahora = performance.now();
+  carrilAntes = { x: c.scrollLeft, t: ahora, de: c };
+  if (de === c && ahora - t < 100) c.style.setProperty('--giro', Math.max(-4, Math.min(4, (c.scrollLeft - x) / Math.max(ahora - t, 1) * 2.5)) + 'deg');
+  clearTimeout(enderezar); enderezar = setTimeout(() => c.style.setProperty('--giro', '0deg'), 90);
+}, true);
+
+// Jalar hacia abajo desde el tope estira la pantalla. En Hoy, si jalas bastante, salen otros 3 outfits.
+let tiron = null;
+const vista = $('#vista');
+vista.addEventListener('touchstart', ev => { tiron = scrollY <= 0 && ev.touches.length === 1 ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY, d: 0 } : null; }, { passive: true });
+vista.addEventListener('touchmove', ev => {
+  if (!tiron) return;
+  const dx = ev.touches[0].clientX - tiron.x, dy = ev.touches[0].clientY - tiron.y;
+  if (!tiron.activo) {
+    if (ev.touches.length > 1 || dy < 0 || Math.abs(dx) > dy) { tiron = null; return; }
+    if (dy < 5) return;
+    tiron.activo = true; soltar();
+  }
+  ev.preventDefault();
+  tiron.d = 110 * (1 - Math.exp(-Math.max(dy, 0) / 160));
+  tiron.listo = tiron.d > 65 && e.tab === 'hoy' && !!$('#vista .carril');
+  vista.dataset.tiron = tiron.listo ? 'Suelta para ver otros 3' : '';
+  vista.style.transform = `translateY(${tiron.d}px)`;
+}, { passive: false });
+const soltarTiron = ev => {
+  const t = tiron; tiron = null;
+  if (!t?.activo) return;
+  vista.style.transform = ''; vista.dataset.tiron = '';
+  if (!sinMovimiento.matches) vista.animate([{ transform: `translateY(${t.d}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.3, 1.5, .5, 1)' });
+  if (t.listo && ev.type === 'touchend') { sonido('toque'); verOtros(); }
+};
+vista.addEventListener('touchend', soltarTiron);
+vista.addEventListener('touchcancel', soltarTiron);
 
 // ---------- Prendas ----------
 
@@ -373,7 +466,7 @@ async function formPrenda(prenda, archivo) {
   let sugeridos = p.sugeridos ?? p.colores, corte = {}, automatico = nueva || !!prenda.pendiente; // automatico: el color lo puso la app, no tú
   if (archivo) {
     const barra = h('progress', { max: '1' }), texto = h('p', {}, 'Preparando la foto…');
-    s.poner(h('div', { class: 'previa' }, h('img', { src: URL.createObjectURL(archivo), alt: 'Tu foto' })), dice('Dame un momento. La perfección toma su tiempo.', 'piensa'), texto, barra);
+    s.poner(h('div', { class: 'previa esqueleto' }, h('img', { src: url(archivo), alt: 'Tu foto' })), dice('Dame un momento. La perfección toma su tiempo.', 'piensa'), texto, barra);
     corte = await recortar(archivo, v => {
       if (v === null) { texto.textContent = 'Recortando…'; barra.removeAttribute('value'); }
       else { texto.textContent = 'Preparando el recorte. La primera vez descarga 59 MB; después queda guardado.'; barra.value = v; }
@@ -434,8 +527,11 @@ async function formPrenda(prenda, archivo) {
   const mostrar = f => { p.foto = f; img.src = url(f); Object.assign(antes, corte); };
   const pintarOpciones = () => opciones.replaceChildren(...(corte.recorte ? [chips('', [[true, 'Usar el recorte'], [false, 'Usar la foto entera']], p.foto === corte.recorte, v => mostrar(v ? corte.recorte : corte.entera))] : []));
   mostrar(p.foto); pintarOpciones();
+  // La foto original se desvanece sobre el recorte ya listo.
+  const relevo = archivo && !sinMovimiento.matches && h('img', { src: url(archivo), alt: '' });
+  if (relevo) relevo.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 600, easing: 'ease-out' }).onfinish = () => relevo.remove();
   s.poner(
-    h('div', { class: 'previa' }, img),
+    h('div', { class: 'previa' }, img, relevo),
     opciones,
     corte.error && h('p', { class: 'alerta' }, `${corte.error}. Puedes guardar la foto entera, marcar la prenda con Retocar o tomar otra.`),
     h('div', { class: 'fila' },
@@ -547,7 +643,7 @@ const retocar = ({ entera, recorte, lugar }) => new Promise(async si => {
 const botonBorrar = (p, cerrar) => boton('Borrar prenda', intentar(async () => {
   const n = fechasDe(p.id, e.usos, hoy()).length;
   const texto = `Se borra la foto${n ? ` y se quita de ${n === 1 ? 'un día' : n + ' días'} del calendario` : ''}. No se puede deshacer.${p.pendiente || p.archivada ? '' : ' Si solo ya no la tienes, mejor archívala: así conservas su historial.'}`;
-  if (!await preguntar(`¿Borrar ${p.pendiente ? 'esta prenda pendiente' : describir(p)}?`, texto, [['Borrar para siempre', true, 'fuerte']])) return;
+  if (!await preguntar(`¿Borrar ${p.pendiente ? 'esta prenda pendiente' : describir(p)}?`, texto, [['Mantén presionado para borrar', true, 'mantener']])) return;
   await db.borrarPrenda(p.id, e.usos);
   cerrar(); await cambio(); avisar('Prenda borrada.');
 }), 'ancho peligro');
@@ -557,15 +653,22 @@ function verPrenda(p) {
   const s = hoja(mayus(describir(p)));
   const fechas = fechasDe(p.id, e.usos, hoy()), hasta = descansaHasta(p, e.usos, hoy()), quedan = usosMax(p) - puestas(p, e.usos, hoy());
   const r = h('div', { class: 'pila' });
+  const corazon = h('button', { type: 'button', class: 'corazon', 'aria-pressed': String(!!p.favorita), onclick: intentar(async () => {
+    p = { ...buscar(p.id), favorita: !p.favorita };
+    await db.poner('prendas', p); await cargar(); pintar();
+    corazon.setAttribute('aria-pressed', String(p.favorita));
+    if (p.favorita && !sinMovimiento.matches) corazon.firstChild.animate([{ scale: 1 }, { scale: 1.3 }, { scale: 1 }], { delay: 750, duration: 320, easing: 'ease-out' });
+  }) }, h('i', {}, h('b')), 'Favorita');
   s.poner(h('div', { class: 'previa' }, h('img', { src: url(p.foto), alt: describir(p) })),
     h('p', {}, fechas.length ? `Te la pusiste ${fechas.length} ${fechas.length === 1 ? 'vez' : 'veces'}. La última, el ${corta(fechas.at(-1))}.` : 'Todavía no te la has puesto.', hasta ? ` Descansa hasta el ${corta(hasta)}.` : quedan > 0 && quedan < Infinity && fechas.length ? ` Puedes ponértela ${quedan === 1 ? 'una vez' : quedan + ' veces'} antes de que descanse.` : ''),
-    r,
+    corazon, r,
     h('div', { class: 'pila' },
-      !p.archivada && boton('Combinar con esta', () => {
+      !p.archivada && boton('Combinar con esta', function combinar() {
         const x = armar({ ...ctx(), fija: p });
-        r.replaceChildren(h('div', { class: 'carril', style: 'padding:0' }, x.outfits.map(o => tarjeta(o, { alUsar: s.cerrar }))), ...(x.falta.length ? [h('p', { class: 'alerta' }, `Para ${e.ocasion} con este clima te falta: ${lista(x.falta.map(l => NOMBRE_LUGAR[l]))}.`)] : []));
+        r.replaceChildren(h('div', { class: 'carril', style: 'padding-inline:0' }, x.outfits.map(o => tarjeta(o, { alUsar: s.cerrar, alApartar: q => q.id === p.id ? s.cerrar() : combinar() }))), ...(x.falta.length ? [h('p', { class: 'alerta' }, textoFalta(x.falta))] : []));
         r.scrollIntoView({ behavior: 'smooth' });
       }, 'fuerte ancho'),
+      !p.archivada && boton(p.noDisponible === hoy() ? 'Ya está disponible' : 'Hoy no está disponible', intentar(async () => { const si = p.noDisponible === hoy(); await marcarDisponible(p, si); s.cerrar(); avisar(si ? 'La vuelvo a tomar en cuenta.' : 'Hoy no la sugiero. Mañana vuelve sola.'); }), 'ancho'),
       h('a', { class: 'boton ancho', href: busquedaPinterest(p, e.prendas), target: '_blank', rel: 'noopener noreferrer' }, 'Buscar ideas en Pinterest'),
       boton('Editar', () => { s.cerrar(); formPrenda(p); }, 'ancho'),
       boton(p.archivada ? 'Devolver al clóset' : 'Archivar: ya no la tengo', intentar(async () => { await db.poner('prendas', { ...p, archivada: !p.archivada }); s.cerrar(); await cambio(); avisar(p.archivada ? 'De vuelta en el clóset.' : 'Archivada. Su historial se conserva.'); }), 'ancho'),
@@ -647,7 +750,7 @@ async function formRef(ref) {
 const sel = (nombre, ops, valor, alCambiar) => h('select', { 'aria-label': nombre, onchange: ev => alCambiar(ev.target.value) }, ops.map(([v, t]) => h('option', { value: v, selected: v === valor }, t)));
 
 const botonBorrarRef = (ref, cerrar) => boton('Borrar la referencia', intentar(async () => {
-  if (!await preguntar('Borrar la referencia', 'Se quita de la app y deja de influir en las sugerencias. No se puede deshacer.', [['Borrar', true, 'fuerte']])) return;
+  if (!await preguntar('Borrar la referencia', 'Se quita de la app y deja de influir en las sugerencias. No se puede deshacer.', [['Mantén presionado para borrar', true, 'mantener']])) return;
   await db.borrar('refs', ref.id); cerrar(); await cambio();
 }), 'ancho peligro');
 
@@ -655,7 +758,7 @@ function verRef(ref) {
   const s = hoja('Replicar'), o = replicar(ref, ctx());
   s.poner(h('div', { class: 'previa' }, h('img', { src: url(ref.foto), alt: 'Referencia' })),
     h('h2', {}, 'Con tu ropa'),
-    piezasDe(o).length ? tarjeta(o, { alUsar: s.cerrar }) : h('p', {}, 'Todavía no tienes prendas para replicarla. La referencia queda guardada.'),
+    piezasDe(o).length ? tarjeta(o, { alUsar: s.cerrar, alApartar: () => { s.cerrar(); verRef(ref); } }) : h('p', {}, 'Todavía no tienes prendas para replicarla. La referencia queda guardada.'),
     boton('Corregir la referencia', intentar(async () => { s.cerrar(); await formRef(ref); }), 'ancho'),
     botonBorrarRef(ref, s.cerrar));
 }
@@ -724,14 +827,22 @@ const buscarVersion = intentar(async () => {
 
 const aTexto = b => new Promise((si, no) => { const f = new FileReader(); f.onload = () => si(f.result); f.onerror = () => no(f.error); f.readAsDataURL(b); });
 
-const exportar = intentar(async () => {
-  const conFoto = xs => Promise.all(xs.map(async x => ({ ...x, foto: await aTexto(x.foto) })));
+const exportar = intentar(async ev => {
+  const b = ev.currentTarget, pie = b.nextElementSibling, total = e.prendas.length + e.refs.length;
+  let van = 0;
+  const avance = () => { const v = total ? van / total : 1; b.style.setProperty('--p', v); pie.textContent = Math.round(v * 100) + ' %'; };
+  b.classList.add('progreso'); b.disabled = true; avance();
+  try { await crearCopia(() => { van++; avance(); }); b.textContent = 'Copia guardada'; }
+  finally { b.classList.remove('progreso'); b.disabled = false; pie.textContent = ''; }
+});
+async function crearCopia(alAvanzar) {
+  const conFoto = xs => Promise.all(xs.map(async x => { const foto = await aTexto(x.foto); alAvanzar(); return { ...x, foto }; }));
   const datos = { app: 'closet', version: 1, prendas: await conFoto(e.prendas), usos: e.usos, refs: await conFoto(e.refs) };
   const u = URL.createObjectURL(new Blob([JSON.stringify(datos)], { type: 'application/json' }));
   h('a', { href: u, download: `closet-${hoy()}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(u), 60000);
   avisar('Copia creada en Descargas.');
-});
+}
 
 const importar = intentar(async archivo => {
   let d;
@@ -753,7 +864,7 @@ function ajustes() {
   s.poner(
     chips('Apariencia', [['auto', 'Como el celular'], ['claro', 'Clara'], ['oscuro', 'Oscura']], localStorage.tema ?? 'auto', v => { localStorage.tema = v; aplicarTema(); }),
     chips('Sonidos', [['si', 'Con sonido'], ['no', 'En silencio']], localStorage.sonido ?? 'si', v => { localStorage.sonido = v; sonido('listo'); }),
-    h('section', { class: 'pila' }, h('h3', {}, 'Copia de seguridad'), h('p', {}, 'Tu clóset vive solo en este celular. Si borras los datos de Chrome, se pierde. Guarda una copia de vez en cuando.'), boton('Guardar una copia', exportar, 'fuerte ancho'), boton('Recuperar una copia', () => elegirCopia(), 'ancho')),
+    h('section', { class: 'pila' }, h('h3', {}, 'Copia de seguridad'), h('p', {}, 'Tu clóset vive solo en este celular. Si borras los datos de Chrome, se pierde. Guarda una copia de vez en cuando.'), boton('Guardar una copia', exportar, 'fuerte ancho copia'), h('p', { class: 'nota', role: 'status' }), boton('Recuperar una copia', () => elegirCopia(), 'ancho')),
     h('section', { class: 'pila' }, h('h3', {}, 'Clima'), h('p', {}, 'Se consulta en Open-Meteo con tu ubicación redondeada a unos 11 km. Es lo único que sale del celular. Tus fotos no se envían a nadie.'), boton('Actualizar mi ubicación', intentar(async () => { await pedirUbicacion(); avisar('Ubicación actualizada.'); }), 'ancho')),
     h('section', { class: 'pila' }, h('h3', {}, 'Actualizaciones'), h('p', {}, `Tienes la versión ${VERSION}. Si aceptas las notificaciones, te aviso cuando salga otra.`), boton('Buscar actualización', buscarVersion, 'ancho')));
 }
