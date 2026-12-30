@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import {
-  COLORES, LUGARES, NOMBRE_LUGAR, PATRONES, TIPOS, activas, alternativas, apartada, armar, busquedaPinterest, cambiar, claveDe, completaEl, descansaHasta,
-  describir, fechaLocal, fechasDe, lab, limpia, nombreColor, piezasDe, puestas, replicar, usosMax, usosSinLavar,
+  COLORES, LUGARES, NOMBRE_LUGAR, PATRONES, TIPOS, activas, alternativas, apartada, armar, busquedaPinterest, cambiar, claveDe, complementos, completaEl, descansaHasta,
+  describir, fechaLocal, fechasDe, lab, limpia, nombreColor, piezasDe, puestas, repartir, replicar, usosMax, usosSinLavar,
 } from './reglas.js';
 
 const $ = s => document.querySelector(s);
@@ -153,6 +153,10 @@ function mini(p, onclick, mas = {}) {
 
 // ---------- Outfit ----------
 
+const listaComplementos = cs => cs.length > 0 && h('ul', { class: 'complementos', 'aria-label': 'Complementos' }, cs.map(c => h('li', {}, h('i', { color: c.hex }), h('span', {}, h('b', {}, `${c.que} ${c.color}`), h('small', {}, mayus(c.porque) + '.')))));
+// Camisetilla, correa y medias para lo que ya se puso.
+const complementosDe = ps => listaComplementos(complementos(repartir(ps.filter(p => !p.pendiente))));
+
 function tarjeta(o, { alCambiar, alUsar, alApartar }) {
   const t = h('article', { class: 'outfit' });
   const pintarT = () => {
@@ -168,7 +172,7 @@ function tarjeta(o, { alCambiar, alUsar, alApartar }) {
       o.colores && h('details', { class: 'porque' }, h('summary', {}, o.colores.paleta), o.colores.razones.map(x => h('p', {}, mayus(x)))),
       ...o.avisos.map(a => h('p', { class: 'alerta' }, `${mayus(describir(buscar(a.id)))} no está disponible hasta el ${corta(a.hasta)}.`)),
       ...(o.notas ?? []).map(notaRef),
-      o.complementos.length > 0 && h('ul', { class: 'complementos', 'aria-label': 'Complementos' }, o.complementos.map(c => h('li', {}, h('i', { color: c.hex }), h('span', {}, h('b', {}, `${c.que} ${c.color}`), h('small', {}, mayus(c.porque) + '.'))))),
+      listaComplementos(o.complementos),
       h('p', { class: 'nota' }, 'Accesorio: ' + o.accesorio + '.'),
       boton('Me lo pongo', intentar(async () => { if (await ponerse(piezas)) alUsar?.(); }), 'fuerte ancho'),
       o.piezas.arriba && !o.piezas.capa && h('button', { type: 'button', class: 'enlace', onclick: () => elegirPieza(o, 'capa', n => { o = n; alCambiar?.(n); pintarT(); }) }, 'Agregar una capa encima'),
@@ -285,14 +289,14 @@ const vistas = {
     const usado = usoDe(hoy()), t = e.tiempo;
     const titulo = () => cabeza(mayus(fechaBonita(hoy(), { weekday: 'long' })), fechaBonita(hoy(), { day: 'numeric', month: 'long' }) + (t ? `, sensación de ${t.min}° a ${t.max}°${t.lluvia >= 50 ? ` y ${t.lluvia} % de probabilidad de lluvia` : ''}` : ''));
     const vestido = !e.masIdeas && ['arriba', 'abajo', 'pies'].every(l => usado.some(p => TIPOS[p.tipo]?.lugar === l));
-    if (vestido) return [titulo(), h('div', { class: 'bloque pila' }, dice('Así se sale a la calle. ¡Naturalmente!', 'feliz'), h('h2', {}, 'Hoy llevas'), h('div', { class: 'rejilla' }, usado.map(p => mini(p, () => verPrenda(p)))), boton('Corregir', () => editarDia(hoy()), 'ancho'), boton('Ver otras ideas para hoy', () => { e.masIdeas = true; pintar(); }, 'ancho'))];
+    if (vestido) return [titulo(), h('div', { class: 'bloque pila' }, dice('Así se sale a la calle. ¡Naturalmente!', 'feliz'), h('h2', {}, 'Hoy llevas'), h('div', { class: 'rejilla' }, usado.map(p => mini(p, () => verPrenda(p)))), complementosDe(usado), boton('Corregir', () => editarDia(hoy()), 'ancho'), boton('Ver otras ideas para hoy', () => { e.masIdeas = true; pintar(); }, 'ancho'))];
     const otra = fn => v => { fn(v); e.outfits = null; e.vistos.clear(); pintar(); };
     const hay = activas(e.prendas).length;
     return [
       titulo(),
       h('div', { class: 'bloque pila' },
         !hay ? dice('Toda belleza empieza por algo. Muéstrame tu primera prenda.') : e.falta.length ? dice('Todavía no me alcanza para un look completo, pero vamos bien.', 'piensa') : dice(FRASES[frase % FRASES.length], POSES[frase % 3]),
-        usado.length > 0 && h('div', { class: 'pila' }, h('h3', {}, 'Hoy llevas'), h('div', { class: 'minis' }, usado.map(p => mini(p, () => verPrenda(p)))), h('button', { type: 'button', class: 'enlace', onclick: () => editarDia(hoy()) }, 'Corregir')),
+        usado.length > 0 && h('div', { class: 'pila' }, h('h3', {}, 'Hoy llevas'), h('div', { class: 'minis' }, usado.map(p => mini(p, () => verPrenda(p)))), complementosDe(usado), h('button', { type: 'button', class: 'enlace', onclick: () => editarDia(hoy()) }, 'Corregir')),
         h('div', { class: 'controles' }, chips('', OCASIONES, e.ocasion, otra(v => e.ocasion = v)), chips('', CLIMAS, clima(), otra(v => e.clima = v))),
         !t && h('button', { type: 'button', class: 'enlace', onclick: intentar(pedirUbicacion) }, 'Usar el clima de donde estoy'),
         hay > 0 && e.falta.length > 0 && h('p', { class: 'alerta' }, textoFalta(e.falta)),
