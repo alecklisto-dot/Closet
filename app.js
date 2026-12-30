@@ -186,12 +186,13 @@ function tarjeta(o, { alCambiar, alUsar, alApartar }) {
   return t;
 }
 
-// La luz del fondo toma los colores del outfit que se está viendo. La mesa queda gris para no alterar la ropa.
-function alumbrar(o) {
+// La luz del fondo toma los colores de estas prendas; si todas son blancas, negras o grises, el amarillo de la app.
+// La mesa queda gris para no alterar la ropa.
+function alumbrar(ps) {
   const croma = c => Math.hypot(...lab(c).slice(1));
-  const [a, b] = o ? piezasDe(o).map(p => p.colores[0]).filter(c => croma(c) > 8).sort((x, y) => croma(y) - croma(x)) : [];
-  document.documentElement.style.setProperty('--luz1', a ?? 'transparent');
-  document.documentElement.style.setProperty('--luz2', b ?? a ?? 'transparent');
+  const [a = '#ffd21f', b = a] = ps.flatMap(p => p.colores.slice(0, 1)).filter(c => croma(c) > 8).sort((x, y) => croma(y) - croma(x));
+  document.documentElement.style.setProperty('--luz1', a);
+  document.documentElement.style.setProperty('--luz2', b);
 }
 
 function notaRef(n) {
@@ -304,7 +305,7 @@ const vistas = {
         !hay && h('div', { class: 'pila' }, h('h2', {}, 'Empieza con lo que llevas puesto hoy'), h('p', {}, 'Registra una prenda de arriba, un pantalón y unos zapatos, y aquí te saldrán outfits.'), boton('Registrar una prenda', () => nuevaPrenda(), 'fuerte ancho')),
         clima() === 'frio' && e.outfits.some(o => o.piezas.arriba && TIPOS[o.piezas.arriba.tipo].nivel < 2 && !o.piezas.capa) && h('p', { class: 'alerta' }, `Hace frío y no tienes nada abrigado${apartadas('capa').length ? ' disponible' : ''} para ponerte encima.`)),
       e.outfits.length > 0 && h('div', { class: 'pila', style: 'margin-top:16px' },
-        h('div', { class: 'carril', tabindex: '0', role: 'region', 'aria-label': 'Outfits sugeridos' }, e.outfits.map((o, i) => tarjeta(o, { alCambiar: n => { e.outfits[i] = n; alumbrar(n); } }))),
+        h('div', { class: 'carril', tabindex: '0', role: 'region', 'aria-label': 'Outfits sugeridos' }, e.outfits.map((o, i) => tarjeta(o, { alCambiar: n => { e.outfits[i] = n; alumbrar(piezasDe(n)); } }))),
         h('div', { class: 'bloque' }, boton('Ver otros 3', verOtros, 'ancho'))),
     ];
   },
@@ -373,7 +374,9 @@ const PESTANAS = [['hoy', 'Hoy'], ['closet', 'Clóset'], ['refs', 'Refs'], ['cal
 $('#nav').append(h('i', { 'aria-hidden': 'true' }), ...PESTANAS.map(([v, t]) => h('button', { type: 'button', onclick: () => irA(v) }, h('span', {}, t))));
 function pintar() {
   $('#vista').replaceChildren(...vistas[e.tab]().filter(Boolean));
-  alumbrar($('#vista .carril') && e.outfits[0]);
+  // Con outfits a la vista, manda el que se ve; si no, lo que llevas hoy, en cualquier pestaña.
+  const puesto = usoDe(hoy()), idea = e.outfits?.[0];
+  if ($('#vista .carril') || !puesto.length) { if (e.outfits) alumbrar(idea ? piezasDe(idea) : []); } else alumbrar(puesto);
   if (e.hayNueva && e.tab === 'hoy') $('.cabeza').after(h('div', { class: 'novedad' }, h('p', {}, 'Hay una versión nueva.'), boton('Actualizar', actualizar)));
   if (e.tab === 'hoy') $('.cabeza').after(...e.refs.filter(refLista).map(r => h('div', { class: 'novedad' }, h('p', {}, 'Ya puedes completar una referencia.'), boton('Verla', () => verRef(r)))));
   const i = PESTANAS.findIndex(([v]) => v === e.tab);
@@ -440,7 +443,7 @@ document.addEventListener('scroll', ev => {
 }, true);
 document.addEventListener('scrollend', ev => {
   const c = ev.target;
-  if (c.matches?.('#vista .carril')) alumbrar(e.outfits[Math.round(c.scrollLeft / c.firstChild.offsetWidth)]);
+  if (c.matches?.('#vista .carril')) alumbrar(piezasDe(e.outfits[Math.round(c.scrollLeft / c.firstChild.offsetWidth)]));
 }, true);
 
 // Jalar hacia abajo desde el tope estira la pantalla. En Hoy, si jalas bastante, salen otros 3 outfits.
