@@ -50,7 +50,24 @@ async function avisarVersion() {
   const nueva = +(await (await fetch(url('version.js'), { cache: 'no-store' })).text()).match(/VERSION = (\d+)/)[1];
   if (nueva > self.VERSION) await self.registration.showNotification('Clóset tiene una versión nueva', { body: 'Toca para abrirla y actualizar.', icon: url('icono-192.png'), tag: 'version', lang: 'es' });
 }
-self.addEventListener('periodicsync', e => e.tag === 'version' && e.waitUntil(avisarVersion()));
+// Referencias que esperaban ropa: app.js deja en cada una (lista) el día en que se completa. Se avisa una sola vez.
+async function avisarRefs() {
+  const db = await new Promise((si, no) => {
+    const r = indexedDB.open('closet', 1);
+    r.onupgradeneeded = () => r.transaction.abort(); // no existe todavía: crearla aquí, vacía, dejaría la app sin almacenes
+    r.onsuccess = () => si(r.result); r.onerror = () => no(r.error);
+  });
+  const d = new Date(), hoy = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const listas = await new Promise((si, no) => {
+    const t = db.transaction('refs', 'readwrite'), refs = t.objectStore('refs'), r = refs.getAll();
+    let xs = [];
+    r.onsuccess = () => { xs = r.result.filter(x => x.avisar && !x.notificada && x.lista <= hoy); for (const x of xs) refs.put({ ...x, notificada: true }); };
+    t.oncomplete = () => si(xs); t.onabort = () => no(t.error);
+  });
+  db.close();
+  if (listas.length) await self.registration.showNotification(listas.length === 1 ? 'Ya puedes completar tu referencia' : `Ya puedes completar ${listas.length} referencias`, { body: 'Toda la ropa que lleva está disponible. Toca para verla.', icon: url('icono-192.png'), tag: 'refs', lang: 'es' });
+}
+self.addEventListener('periodicsync', e => e.tag === 'version' && e.waitUntil(Promise.allSettled([avisarVersion(), avisarRefs()])));
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   e.waitUntil(self.clients.matchAll({ type: 'window' }).then(v => v.find(c => c.url.startsWith(self.registration.scope))?.focus() ?? self.clients.openWindow(url('./'))));

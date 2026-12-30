@@ -18,7 +18,8 @@
 [data-tema=claro] { color-scheme: light; }
 [data-tema=oscuro] { color-scheme: dark; }
 * { box-sizing: border-box; }
-html { transition: --luz1 .7s, --luz2 .7s; overscroll-behavior: none; font: 400 var(--t2)/1.4 Familjen, system-ui, sans-serif; color: var(--tinta); background: var(--papel); -webkit-text-size-adjust: 100%; }
+/* overflow-x también aquí, no solo en body: si no, lo que entra animado por la derecha ensancha la pantalla en Android y corre la barra. */
+html { overflow-x: clip; transition: --luz1 .7s, --luz2 .7s; overscroll-behavior: none; font: 400 var(--t2)/1.4 Familjen, system-ui, sans-serif; color: var(--tinta); background: var(--papel); -webkit-text-size-adjust: 100%; }
 body { overflow-x: clip; margin: 0 auto; max-width: 560px; padding-bottom: calc(var(--nav) + 24px + env(safe-area-inset-bottom)); }
 /* La luminosidad es fija y solo cambia el tono: así el texto se lee con cualquier outfit. */
 body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
@@ -47,6 +48,8 @@ img { display: block; max-width: 100%; }
 .bloque { padding: 0 var(--borde); }
 .pila { display: grid; gap: 16px; }
 .fila { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.repartida .boton { flex: 1 1 auto; }
 
 .boton { min-height: 48px; padding: 0 16px; border-radius: var(--radio); font-weight: 600; text-align: center; border: 2px solid var(--tinta); background: var(--papel); display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: inherit; }
 .boton.fuerte { background: var(--tinta); color: var(--papel); }

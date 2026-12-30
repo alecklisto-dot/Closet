@@ -1,7 +1,7 @@
 // Correr con: node --test app/reglas.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { alternativas, armar, armonia, cambiar, claveDe, complementos, descansaHasta, describir, explicar, fechaLocal, limpia as marcarLimpia, nombreColor, paleta, puestas, replicar, sumarDias, usosSinLavar } from './reglas.js';
+import { TIPOS, alternativas, armar, armonia, cambiar, claveDe, complementos, completaEl, descansaHasta, describir, explicar, fechaLocal, limpia as marcarLimpia, nombreColor, paleta, puestas, replicar, sumarDias, usosSinLavar } from './reglas.js';
 
 const P = (id, tipo, hex, extra = {}) => ({ id, tipo, colores: [hex], corte: 'normal', estampado: false, ocasion: 'casual', clima: 'cualquiera', ...extra });
 const usosDe = (id, ...fechas) => fechas.map(fecha => ({ fecha, prendas: [id] }));
@@ -82,7 +82,6 @@ test('lo no disponible no se sugiere ese día, ni siendo lo único, y vuelve al 
   assert.ok(!usadas(armar({ ...base, clima: 'calor', usos, closet: sin('negra'), n: 99 })).includes('negra'));
   const o = armar({ ...base, closet, n: 1 }).outfits[0];
   assert.ok(!alternativas(o, 'pies', { ...base, closet: sin('tblancos', 'tnegros') }).length);
-  assert.notEqual(replicar(pinBarca, { ...base, closet: sin('barca') }).piezas.arriba.id, 'barca');
   assert.equal(replicar({ piezas: [closet[0]] }, { ...base, closet: sin('tblancos', 'tnegros') }).piezas.pies, undefined);
 });
 
@@ -155,13 +154,27 @@ test('patrón, segundo color y capa', () => {
   assert.equal(describir(closet[3]), 'camisa celeste', 'las prendas de antes siguen igual');
 });
 
-test('replicar dice qué falta, qué reemplazó y qué descansa', () => {
+test('replicar dice qué falta y qué reemplazó', () => {
   const r = replicar(pinHoodie, { ...base, closet: [closet[1], closet[5]] });
   assert.ok(r.notas.some(n => n.lugar === 'arriba' && n.clase === 'reemplazo'));
   assert.ok(r.notas.some(n => n.lugar === 'pies' && n.clase === 'falta'));
-  const d = replicar(pinBarca, { ...base, closet, usos: usosDe('barca', '2026-12-24') });
-  assert.notEqual(d.piezas.arriba.id, 'barca');
-  assert.ok(d.notas.some(n => n.clase === 'descansa' && n.prenda.id === 'barca' && n.hasta === '2026-12-31'));
+});
+
+test('replicar usa también lo que no está disponible y dice cuándo se completa', () => {
+  const con = (cambios, usos = []) => replicar(pinBarca, { ...base, usos, closet: closet.map(p => ({ ...p, ...cambios[p.id] })) });
+  assert.equal(completaEl(con({})), null);
+  const uso = con({}, usosDe('barca', '2026-12-24'));
+  assert.equal(uso.piezas.arriba.id, 'barca');
+  assert.equal(completaEl(uso), '2026-12-31');
+  const varias = con({ barca: { noDisponible: hoy }, cnegro: { lavando: '2026-12-22' } });
+  assert.deepEqual(ids(varias), ids(con({})));
+  assert.deepEqual(varias.avisos, [{ id: 'barca', hasta: '2026-12-26' }, { id: 'cnegro', hasta: '2026-12-29' }]);
+  assert.equal(completaEl(varias), '2026-12-29', 'manda la última en volver');
+  // entre dos iguales, la que ya se puede usar
+  const gemela = replicar(pinBarca, { ...base, closet: [...closet, { ...closet[2], id: 'barca2' }], usos: usosDe('barca', '2026-12-24') });
+  assert.equal(gemela.piezas.arriba.id, 'barca2');
+  const alt = x => alternativas(uso, 'pies', { ...base, closet: closet.map(p => p.id === 'tblancos' ? { ...p, lavando: hoy } : p), ...x }).map(a => a.prenda.id);
+  assert.deepEqual([alt({}), alt({ todas: true })], [[], ['tblancos']]);
 });
 
 test('las referencias guardadas empujan las sugerencias diarias', () => {
@@ -192,7 +205,8 @@ test('camisetilla, correa y medias según el outfit', () => {
   const blanca = P('', 'camiseta', '#f7f7f5'), jean = P('', 'jean', '#6681a3'), blancos = P('', 'tenis', '#f7f7f5'), cafes = P('', 'formales', '#6d4a30');
   assert.deepEqual(c({ arriba: blanca, abajo: jean, pies: blancos }), { Camisetilla: 'gris claro', Correa: 'negra', Medias: 'blancas' });
   assert.deepEqual(c({ arriba: P('', 'camisa', '#161616'), abajo: P('', 'tela', '#1d2a4a'), pies: cafes }), { Camisetilla: 'negra', Correa: 'café', Medias: 'azul marino' });
-  assert.deepEqual(c({ arriba: P('', 'deportiva', '#2456ad'), abajo: P('', 'short', '#161616'), pies: P('', 'sandalias', '#161616') }), {});
+  assert.deepEqual(c({ arriba: P('', 'deportiva', '#2456ad'), abajo: P('', 'short', '#161616'), pies: P('', 'sandalias', '#161616') }), { Camisetilla: 'blanca' });
+  for (const [tipo, t] of Object.entries(TIPOS)) if (['arriba', 'capa'].includes(t.lugar)) assert.ok(c({ [t.lugar]: P('', tipo, '#2456ad') }).Camisetilla, tipo);
   assert.deepEqual(complementos({ arriba: blanca, abajo: jean, pies: blancos }).map(x => x.hex), ['#c4c4c4', '#161616', '#f7f7f5']);
   assert.deepEqual(complementos({}), []);
 });
@@ -266,7 +280,7 @@ test('deporte: primero lo deportivo, lo normal completa y no se cuela en casual'
   const r = armar({ ...base, closet: c, ocasion: 'deporte', n: 99 }).outfits;
   assert.deepEqual([r[0].piezas.arriba.id, r[0].piezas.abajo.id], ['barca', 'pant']);
   assert.ok(r.every(o => ['pant', 'jog'].includes(o.piezas.abajo.id) && o.piezas.arriba.id !== 'rayas' && o.piezas.pies.id !== 'fz'));
-  assert.ok(r[0].complementos.every(x => x.que === 'Medias'));
+  assert.deepEqual(r[0].complementos.map(x => x.que), ['Camisetilla', 'Medias']);
   assert.ok(armar({ ...base, closet: c, n: 99 }).outfits.every(o => o.piezas.abajo.id !== 'pant'));
   assert.ok(armar({ ...base, closet: [closet[0], jog, closet[8]], ocasion: 'deporte' }).outfits.length, 'sin ropa deportiva también arma');
 });

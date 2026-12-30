@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import {
-  COLORES, LUGARES, NOMBRE_LUGAR, PATRONES, TIPOS, activas, alternativas, apartada, armar, busquedaPinterest, cambiar, claveDe, descansaHasta,
+  COLORES, LUGARES, NOMBRE_LUGAR, PATRONES, TIPOS, activas, alternativas, apartada, armar, busquedaPinterest, cambiar, claveDe, completaEl, descansaHasta,
   describir, fechaLocal, fechasDe, lab, limpia, nombreColor, piezasDe, puestas, replicar, usosMax, usosSinLavar,
 } from './reglas.js';
 
@@ -119,6 +119,11 @@ const CORTES = [['ajustado', 'Ajustado'], ['normal', 'Normal'], ['ancho', 'Ancho
 async function cargar() {
   [e.prendas, e.usos, e.refs] = await Promise.all(['prendas', 'usos', 'refs'].map(db.todo));
   e.prendas.sort((a, b) => b.creada - a.creada); e.refs.sort((a, b) => b.creada - a.creada);
+  // Cada cambio en la ropa puede adelantar o atrasar el aviso. La fecha queda guardada para que sw.js la lea con la app cerrada.
+  for (const r of e.refs.filter(r => r.avisar)) {
+    const lista = completaEl(replicar(r, ctx())) ?? hoy();
+    if (r.lista !== lista && !(r.lista <= hoy() && lista <= hoy())) { Object.assign(r, { lista, notificada: false }); await db.poner('refs', r); }
+  }
 }
 async function cambio() { await cargar(); e.outfits = null; e.vistos.clear(); pintar(); }
 const buscar = id => e.prendas.find(p => p.id === id);
@@ -161,7 +166,7 @@ function tarjeta(o, { alCambiar, alUsar, alApartar }) {
     t.replaceChildren(...[mesa,
       h('div', { class: 'muestras' }, piezas.map(p => h('div', { class: 'muestra' }, h('i', { color: tela(p) }), mayus(describir(p))))),
       o.colores && h('details', { class: 'porque' }, h('summary', {}, o.colores.paleta), o.colores.razones.map(x => h('p', {}, mayus(x)))),
-      ...o.avisos.map(a => h('p', { class: 'alerta' }, `${mayus(describir(buscar(a.id)))} está en lavado hasta el ${corta(a.hasta)}.`)),
+      ...o.avisos.map(a => h('p', { class: 'alerta' }, `${mayus(describir(buscar(a.id)))} no está disponible hasta el ${corta(a.hasta)}.`)),
       ...(o.notas ?? []).map(notaRef),
       o.complementos.length > 0 && h('ul', { class: 'complementos', 'aria-label': 'Complementos' }, o.complementos.map(c => h('li', {}, h('i', { color: c.hex }), h('span', {}, h('b', {}, `${c.que} ${c.color}`), h('small', {}, mayus(c.porque) + '.'))))),
       h('p', { class: 'nota' }, 'Accesorio: ' + o.accesorio + '.'),
@@ -170,7 +175,7 @@ function tarjeta(o, { alCambiar, alUsar, alApartar }) {
       h('button', { type: 'button', class: 'enlace', onclick: intentar(async () => {
         const p = await preguntar('¿Qué prenda no está disponible?', 'Hoy no la vuelvo a sugerir. Mañana la tomo en cuenta otra vez.', piezas.map(p => [mayus(describir(p)), p]));
         if (!p) return;
-        await marcarDisponible(p, false); alApartar?.(p); avisar(`Hoy no sugiero tu ${describir(p)}.`);
+        await apartarHoy(p); alApartar?.(p); avisar(`Hoy no sugiero tu ${describir(p)}.`);
       }) }, 'Una prenda no está disponible')].filter(Boolean));
   };
   pintarT();
@@ -187,18 +192,17 @@ function alumbrar(o) {
 
 function notaRef(n) {
   const quiere = n.pieza && describir(n.pieza);
-  const texto = n.clase === 'falta' ? (quiere ? `La referencia lleva ${quiere} y no tienes nada parecido${apartadas(n.lugar).length ? ' disponible hoy' : ''}.` : `${apartadas(n.lugar).length ? 'Hoy no tienes disponible' : 'Te falta registrar'}: ${NOMBRE_LUGAR[n.lugar]}.`)
-    : n.clase === 'reemplazo' ? `La referencia lleva ${quiere}. Lo más parecido que tienes libre: ${describir(n.prenda)}.`
-      : `Tu ${describir(n.prenda)} se parece más, pero está en lavado hasta el ${corta(n.hasta)}.`;
+  const texto = n.clase === 'falta' ? (quiere ? `La referencia lleva ${quiere} y no tienes nada parecido.` : `${apartadas(n.lugar).length ? 'Hoy no tienes disponible' : 'Te falta registrar'}: ${NOMBRE_LUGAR[n.lugar]}.`)
+    : `La referencia lleva ${quiere}. Lo más parecido que tienes: ${describir(n.prenda)}.`;
   return h('p', {}, texto);
 }
 
 function elegirPieza(o, lugar, listo) {
   const s = hoja(lugar === 'capa' ? 'Capa encima' : 'Cambiar ' + NOMBRE_LUGAR[lugar]);
-  const alt = alternativas(o, lugar, o.notas ? { ...ctx(), ocasion: null, clima: null } : { ...ctx(), ocasion: o.ocasion });
+  const alt = alternativas(o, lugar, o.notas ? { ...ctx(), ocasion: null, clima: null, todas: true } : { ...ctx(), ocasion: o.ocasion });
   const poner = p => { listo({ ...cambiar(o, lugar, p, { ...ctx(), ocasion: o.ocasion }), notas: o.notas?.filter(n => n.lugar !== lugar) }); s.cerrar(); };
   s.poner(
-    alt.length ? h('p', { class: 'nota' }, 'Primero las que mejor combinan. Las que tienen fecha están en lavado.') : h('p', {}, lugar === 'capa' ? 'No tienes otra prenda disponible que vaya encima de esta.' : 'No tienes otra disponible que sirva para este clima y ocasión.'),
+    alt.length ? h('p', { class: 'nota' }, 'Primero las que mejor combinan. Las que tienen fecha todavía no están disponibles.') : h('p', {}, lugar === 'capa' ? 'No tienes otra prenda disponible que vaya encima de esta.' : 'No tienes otra disponible que sirva para este clima y ocasión.'),
     h('div', { class: 'rejilla' }, alt.map(a => mini(a.prenda, () => poner(a.prenda)))),
     lugar === 'capa' && o.piezas.capa && boton('Quitar la capa', () => poner(undefined), 'ancho'));
 }
@@ -227,9 +231,8 @@ function generar(quedan = []) {
 }
 const verOtros = () => { generar(); pintar(); $('#vista .carril')?.scrollTo(0, 0); };
 
-async function marcarDisponible(p, si) {
-  await db.poner('prendas', { ...buscar(p.id), noDisponible: si ? undefined : hoy() });
-  if (si) return cambio();
+async function apartarHoy(p) {
+  await db.poner('prendas', { ...buscar(p.id), noDisponible: hoy() });
   await cargar();
   if (e.outfits) generar(e.outfits.filter(o => !piezasDe(o).some(x => x.id === p.id)));
   pintar();
@@ -238,24 +241,29 @@ async function marcarDisponible(p, si) {
 // ---------- Lavado ----------
 
 const lavar = async ps => { await db.ponerVarios({ prendas: ps.map(p => ({ ...buscar(p.id), lavando: hoy() })) }); await cambio(); };
-const limpiar = async ps => { await db.ponerVarios({ prendas: ps.map(p => limpia(buscar(p.id), e.usos, hoy())) }); await cambio(); };
+// Quita el lavado y la marca de "hoy no".
+const fuera = p => !!descansaHasta(p, e.usos, hoy()) || p.noDisponible === hoy();
+const liberar = async ps => {
+  await db.ponerVarios({ prendas: ps.map(({ id }) => { const p = buscar(id); return { ...(descansaHasta(p, e.usos, hoy()) ? limpia(p, e.usos, hoy()) : p), noDisponible: undefined }; }) });
+  await cambio(); avisar(ps.length === 1 ? `Tu ${describir(ps[0])} ya está disponible.` : `${ps.length} prendas disponibles otra vez.`);
+};
 
-function lavarRopa() {
-  const s = hoja('Lavar ropa'), ps = activas(e.prendas), usada = p => usosSinLavar(p, e.usos, hoy()).length > 0;
-  const grupo = (titulo, nota, lista, marcada, accion, guardar) => {
-    const ids = new Set(lista.filter(marcada).map(p => p.id));
-    const b = boton('', intentar(async () => { const van = lista.filter(p => ids.has(p.id)); await guardar(van); s.cerrar(); }), 'fuerte ancho');
-    const contar = () => { b.textContent = `${accion} (${ids.size})`; b.disabled = !ids.size; };
-    contar();
-    return h('section', { class: 'pila' }, h('h3', {}, titulo), h('p', { class: 'nota' }, nota), b, h('div', { class: 'rejilla' }, lista.map(p => mini(p, ev => {
-      ids.has(p.id) ? ids.delete(p.id) : ids.add(p.id); ev.currentTarget.setAttribute('aria-pressed', String(ids.has(p.id))); contar();
-    }, { 'aria-pressed': String(ids.has(p.id)) }))));
-  };
-  const dentro = ps.filter(p => descansaHasta(p, e.usos, hoy())), fuera = ps.filter(p => !dentro.includes(p)).sort((a, b) => usada(b) - usada(a));
-  s.poner(
-    dentro.length > 0 && grupo('En lavado', 'Entran solas al llegar a su límite de usos. Quita las que todavía no estén limpias.', dentro, p => !usoDe(hoy()).includes(p), 'Ya están limpias', async v => { await limpiar(v); avisar('Listas para usar otra vez.'); }),
-    fuera.length > 0 && grupo('Poner a lavar', 'Son las que aún aguantan otra puesta. Vienen marcadas las que ya usaste, menos los zapatos.', fuera, p => usada(p) && TIPOS[p.tipo].lugar !== 'pies', 'Poner a lavar', async v => { await lavar(v); avisar(`Lavando. Si no las marcas limpias antes, vuelven en 7 días.`); }));
+// Hoja para tocar varias prendas y guardarlas de una vez.
+function elegirVarias(titulo, nota, ps, marcada, guardar) {
+  const s = hoja(titulo), ids = new Set(ps.filter(marcada).map(p => p.id));
+  const b = boton('', intentar(async () => { await guardar(ps.filter(p => ids.has(p.id))); s.cerrar(); }), 'fuerte ancho');
+  const contar = () => { b.textContent = `Guardar (${ids.size})`; b.disabled = !ids.size; };
+  contar();
+  s.poner(h('p', {}, nota), b, h('div', { class: 'rejilla' }, ps.map(p => mini(p, ev => {
+    ids.has(p.id) ? ids.delete(p.id) : ids.add(p.id); ev.currentTarget.setAttribute('aria-pressed', String(ids.has(p.id))); contar();
+  }, { 'aria-pressed': String(ids.has(p.id)) }))));
 }
+function lavarRopa() {
+  const usada = p => usosSinLavar(p, e.usos, hoy()).length > 0;
+  elegirVarias('Poner a lavar', 'Son las que aún aguantan otra puesta. Vienen marcadas las que ya usaste, menos los zapatos.', activas(e.prendas).filter(p => !descansaHasta(p, e.usos, hoy())).sort((a, b) => usada(b) - usada(a)),
+    p => usada(p) && TIPOS[p.tipo].lugar !== 'pies', async v => { await lavar(v); avisar('En lavado. Vuelven en 7 días, o antes si las marcas disponibles.'); });
+}
+const devolverRopa = () => elegirVarias('Ya está disponible', 'Toca las que ya puedes volver a usar.', activas(e.prendas).filter(fuera), () => false, liberar);
 
 // ---------- Mimimi ----------
 
@@ -319,7 +327,7 @@ const vistas = {
       cabeza('Clóset'),
       h('div', { class: 'bloque pila' },
         boton('Registrar una prenda', () => nuevaPrenda(), 'fuerte ancho'),
-        activas(e.prendas).length > 0 && boton('Lavar ropa', lavarRopa, 'ancho'),
+        activas(e.prendas).length > 0 && h('div', { class: 'fila repartida' }, boton('Poner a lavar', lavarRopa), activas(e.prendas).some(fuera) && boton('Ya está disponible', devolverRopa)),
         e.prendas.length > 0 && chips('', F.filter(([v]) => !['favorita', 'pendiente', 'archivada'].includes(v) || v === e.filtro || e.prendas.some(p => p[v])), e.filtro, v => { e.filtro = v; pintar(); }),
         ...(e.prendas.length ? [buscador, nada, rejilla] : [h('p', {}, 'Todavía no hay ropa. Cada vez que te pongas algo nuevo, tómale una foto y queda guardado.')])),
     ];
@@ -363,6 +371,7 @@ function pintar() {
   $('#vista').replaceChildren(...vistas[e.tab]().filter(Boolean));
   alumbrar($('#vista .carril') && e.outfits[0]);
   if (e.hayNueva && e.tab === 'hoy') $('.cabeza').after(h('div', { class: 'novedad' }, h('p', {}, 'Hay una versión nueva.'), boton('Actualizar', actualizar)));
+  if (e.tab === 'hoy') $('.cabeza').after(...e.refs.filter(refLista).map(r => h('div', { class: 'novedad' }, h('p', {}, 'Ya puedes completar una referencia.'), boton('Verla', () => verRef(r)))));
   const i = PESTANAS.findIndex(([v]) => v === e.tab);
   $('#nav').style.setProperty('--i', i);
   $('#nav').querySelectorAll('button').forEach((b, j) => j === i ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
@@ -379,9 +388,9 @@ function irA(nueva) {
 
 // ---------- Gestos ----------
 
-function menuRapido(desde, titulo, editar, borrar) {
+function menuRapido(desde, titulo, editar, borrar, devolver) {
   const s = hoja(titulo, { corto: true });
-  s.poner(h('div', { class: 'pila' }, boton('Editar', () => { s.cerrar(); editar(); }, 'ancho'), borrar(s.cerrar)));
+  s.poner(h('div', { class: 'pila' }, devolver && boton('Ya está disponible', () => { s.cerrar(); devolver(); }, 'fuerte ancho'), boton('Editar', () => { s.cerrar(); editar(); }, 'ancho'), borrar(s.cerrar)));
   if (sinMovimiento.matches) return;
   // Sale de la prenda que mantuviste presionada.
   const d = s.cuerpo.parentElement, a = desde.getBoundingClientRect(), b = d.getBoundingClientRect();
@@ -397,7 +406,7 @@ $('#vista').addEventListener('pointerdown', ev => {
   const p = prenda && buscar(prenda), r = ref && e.refs.find(x => x.id === ref);
   if (p || r) gesto.espera = setTimeout(() => {
     soltar(); ignorarClic = true; sonido('toque');
-    if (p) menuRapido(cuadro, p.pendiente ? 'Prenda pendiente' : mayus(describir(p)), () => formPrenda(p), c => botonBorrar(p, c));
+    if (p) menuRapido(cuadro, p.pendiente ? 'Prenda pendiente' : mayus(describir(p)), () => formPrenda(p), c => botonBorrar(p, c), !p.pendiente && !p.archivada && fuera(p) && intentar(() => liberar([p])));
     else menuRapido(cuadro, 'Referencia', intentar(() => formRef(r)), c => botonBorrarRef(r, c));
   }, 500);
 });
@@ -704,8 +713,9 @@ function verPrenda(p) {
         r.replaceChildren(h('div', { class: 'carril', style: 'padding-inline:0' }, x.outfits.map(o => tarjeta(o, { alUsar: s.cerrar, alApartar: q => q.id === p.id ? s.cerrar() : combinar() }))), ...(x.falta.length ? [h('p', { class: 'alerta' }, textoFalta(x.falta))] : []));
         r.scrollIntoView({ behavior: 'smooth' });
       }, 'fuerte ancho'),
-      !p.archivada && boton(hasta ? 'Ya está limpia' : 'Se está lavando', intentar(async () => { await (hasta ? limpiar : lavar)([p]); s.cerrar(); avisar(hasta ? 'Lista para usar otra vez.' : `Lavando. Vuelve el ${corta(descansaHasta(buscar(p.id), e.usos, hoy()))}.`); }), 'ancho'),
-      !p.archivada && boton(p.noDisponible === hoy() ? 'Ya está disponible' : 'Hoy no está disponible', intentar(async () => { const si = p.noDisponible === hoy(); await marcarDisponible(p, si); s.cerrar(); avisar(si ? 'La vuelvo a tomar en cuenta.' : 'Hoy no la sugiero. Mañana vuelve sola.'); }), 'ancho'),
+      !p.archivada && (fuera(p) ? boton('Ya está disponible', intentar(async () => { await liberar([p]); s.cerrar(); }), 'ancho') : [
+        boton('Poner a lavar', intentar(async () => { await lavar([p]); s.cerrar(); avisar(`En lavado. Vuelve el ${corta(descansaHasta(buscar(p.id), e.usos, hoy()))}.`); }), 'ancho'),
+        boton('Hoy no está disponible', intentar(async () => { await apartarHoy(p); s.cerrar(); avisar('Hoy no la sugiero. Mañana vuelve sola.'); }), 'ancho')]),
       h('a', { class: 'boton ancho', href: busquedaPinterest(p, e.prendas), target: '_blank', rel: 'noopener noreferrer' }, 'Buscar ideas en Pinterest'),
       boton('Editar', () => { s.cerrar(); formPrenda(p); }, 'ancho'),
       boton(p.archivada ? 'Devolver al clóset' : 'Archivar: ya no la tengo', intentar(async () => { await db.poner('prendas', { ...p, archivada: !p.archivada }); s.cerrar(); await cambio(); avisar(p.archivada ? 'De vuelta en el clóset.' : 'Archivada. Su historial se conserva.'); }), 'ancho'),
@@ -791,11 +801,24 @@ const botonBorrarRef = (ref, cerrar) => boton('Borrar la referencia', intentar(a
   await db.borrar('refs', ref.id); cerrar(); await cambio();
 }), 'ancho peligro');
 
+// La referencia espera aviso y todas sus prendas ya están disponibles.
+const refLista = r => r.avisar && r.lista <= hoy();
+async function esperarRef(ref, avisar) {
+  await db.poner('refs', { ...e.refs.find(r => r.id === ref.id), avisar, lista: undefined, notificada: false });
+  await cargar(); pintar();
+}
 function verRef(ref) {
-  const s = hoja('Replicar'), o = replicar(ref, ctx());
+  const s = hoja('Replicar'), o = replicar(ref, ctx()), cuando = completaEl(o);
+  if (refLista(ref)) esperarRef(ref, false).catch(console.error); // ya la vio: el aviso cumplió
   s.poner(h('div', { class: 'previa' }, h('img', { src: url(ref.foto), alt: 'Referencia' })),
     h('h2', {}, 'Con tu ropa'),
     piezasDe(o).length ? tarjeta(o, { alUsar: s.cerrar, alApartar: () => { s.cerrar(); verRef(ref); } }) : h('p', {}, 'Todavía no tienes prendas para replicarla. La referencia queda guardada.'),
+    cuando && h('p', {}, `La puedes completar desde el ${corta(cuando)}.`),
+    cuando && boton(ref.avisar ? 'Ya no me avises' : 'Avisarme cuando se pueda', intentar(async () => {
+      const cerrada = !ref.avisar && await activarAviso();
+      await esperarRef(ref, !ref.avisar); s.cerrar();
+      avisar(ref.avisar ? 'Listo, no te aviso.' : cerrada ? `Te aviso cuando se pueda, desde el ${corta(cuando)}.` : `Lo verás en Hoy al abrir la app, desde el ${corta(cuando)}. Para avisarte con la app cerrada, instálala y acepta las notificaciones.`);
+    }), 'ancho'),
     boton('Corregir la referencia', intentar(async () => { s.cerrar(); await formRef(ref); }), 'ancho'),
     botonBorrarRef(ref, s.cerrar));
 }

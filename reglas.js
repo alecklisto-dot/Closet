@@ -48,6 +48,9 @@ export function fechasDe(id, usos, hasta) {
 // Puestas que aguanta antes de descansar: lo elegido para esa prenda (0 es sin límite) o lo normal de su tipo.
 export const usosMax = p => (p.usosMax ?? TIPOS[p.tipo]?.usosMax) || Infinity;
 
+// Como descansaHasta, pero cuenta también lo apartado por hoy, que vuelve mañana.
+export const ocupadaHasta = (p, usos, hoy) => descansaHasta(p, usos, hoy) ?? (p.noDisponible === hoy ? sumarDias(hoy, 1) : null);
+
 // Como queda al marcarla limpia: lavada es el día en que empezó el periodo, y lo usado hasta entonces ya no cuenta.
 export const limpia = (p, usos, hoy) => ({ ...p, lavada: sumarDias(descansaHasta(p, usos, hoy), -7), lavando: undefined });
 
@@ -280,10 +283,10 @@ export function accesorio(piezas, ref, ocasion) {
 
 // Lo que va por debajo: camisetilla, correa y medias. Devuelve [{ que, color, hex, porque }].
 export function complementos(piezas) {
-  const { arriba, abajo, pies } = piezas, r = [];
+  const { abajo, pies } = piezas, arriba = piezas.arriba ?? piezas.capa, r = [];
   const pon = (que, c, porque) => r.push({ que, color: concordar(que, c), hex: COLORES.find(x => x.nombre === c).hex, porque });
   const L = p => lab(color(p))[0];
-  if (arriba && arriba.tipo !== 'deportiva') {
+  if (arriba) {
     if (['hoodie', 'buzo', 'sueter', 'chaqueta'].includes(arriba.tipo)) pon('Camisetilla', 'blanco', 'se ve bien si asoma en el cuello');
     else if (L(arriba) > 75) pon('Camisetilla', 'gris claro', 'debajo de una prenda clara, la blanca se marca más');
     else if (L(arriba) < 35) pon('Camisetilla', 'negro', 'no se nota debajo de una prenda oscura');
@@ -302,12 +305,12 @@ function terminar(piezas, { usos, hoy, refs = [], ocasion }) {
   const { ref, valor } = mejorRef(piezas, refs);
   const avisos = [];
   for (const p of Object.values(piezas).filter(Boolean)) {
-    const hasta = descansaHasta(p, usos, hoy);
+    const hasta = ocupadaHasta(p, usos, hoy);
     if (hasta) avisos.push({ id: p.id, hasta });
   }
   const colores = explicar(piezas), c = choques(piezas, refs);
   if (c.hay && !c.sinRef) colores.paleta += ', como en tu referencia';
-  return { piezas, avisos, ocasion, colores, complementos: complementos(piezas).filter(x => ocasion !== 'deporte' || x.que === 'Medias'), accesorio: accesorio(piezas, valor > .75 ? ref : null, ocasion) };
+  return { piezas, avisos, ocasion, colores, complementos: complementos(piezas).filter(x => ocasion !== 'deporte' || x.que !== 'Correa'), accesorio: accesorio(piezas, valor > .75 ? ref : null, ocasion) };
 }
 
 // Prendas válidas para un lugar. Si todas descansan, deja solo la que lleva más tiempo sin usarse.
@@ -372,32 +375,32 @@ export function armar({ closet, usos, hoy, ocasion, clima, refs = [], fija = nul
 }
 
 // Prendas para poner en un lugar del outfit, de mejor a peor, dejando el resto igual.
-export function alternativas(outfit, lugar, { closet, usos, hoy, ocasion, clima }) {
+// todas: incluye lo que se está lavando y lo apartado por hoy, para replicar referencias.
+export function alternativas(outfit, lugar, { closet, usos, hoy, ocasion, clima, todas }) {
   const base = outfit.piezas.arriba;
-  return sugeribles(closet, hoy)
+  return (todas ? activas(closet) : sugeribles(closet, hoy))
     .filter(p => lugar === 'capa' ? base && puedeSerCapa(p, base) : TIPOS[p.tipo].lugar === lugar)
     .filter(p => !piezasDe(outfit).some(x => x.id === p.id))
     .filter(p => (!ocasion || sirveOcasion(p, ocasion)) && (!clima || sirveClima(p, clima)))
-    .map(p => ({ prenda: p, hasta: descansaHasta(p, usos, hoy), v: puntajeColor({ ...outfit.piezas, [lugar]: p }) + gusto([p], ocasion) }))
+    .map(p => ({ prenda: p, hasta: ocupadaHasta(p, usos, hoy), v: puntajeColor({ ...outfit.piezas, [lugar]: p }) + gusto([p], ocasion) }))
     .sort((a, b) => !!a.hasta - !!b.hasta || b.v - a.v);
 }
 export const cambiar = (outfit, lugar, prenda, ctx) => terminar({ ...outfit.piezas, [lugar]: prenda }, ctx);
 
-// Lo más parecido a una referencia con lo que hay en el clóset.
+// Lo más parecido a una referencia con todo el clóset, esté disponible hoy o no; lo ocupado sale en avisos.
 export function replicar(ref, { closet, usos, hoy, ocasion = 'casual' }) {
   const pide = repartir(ref.piezas), piezas = {}, notas = [];
   const usadas = new Set();
   for (const l of ['arriba', 'capa', 'abajo', 'pies'].filter(l => pide[l])) {
     const pieza = pide[l];
     const debajo = l === 'arriba' && pide.capa ? p => TIPOS[p.tipo].nivel < TIPOS[pide.capa.tipo].nivel : () => true; // si no, no cabría la capa encima
-    const lista = sugeribles(closet, hoy).filter(p => !usadas.has(p.id) && debajo(p))
+    const lista = activas(closet).filter(p => !usadas.has(p.id) && debajo(p))
       .filter(p => l === 'capa' ? (piezas.arriba ? puedeSerCapa(p, piezas.arriba) : TIPOS[p.tipo].nivel > 0) : l === 'arriba' ? TIPOS[p.tipo].lugar === 'arriba' || p.tipo === pieza.tipo : TIPOS[p.tipo].lugar === l)
-      .map(p => ({ p, v: parecido(pieza, p), hasta: descansaHasta(p, usos, hoy) })).sort((a, b) => b.v - a.v);
+      .map(p => ({ p, v: parecido(pieza, p), hasta: ocupadaHasta(p, usos, hoy) })).sort((a, b) => b.v - a.v);
     if (!lista.length) { notas.push({ lugar: l, clase: 'falta', pieza }); continue; }
-    const e = lista.find(x => !x.hasta) ?? lista.find(x => x.p === disponibles(lista.map(y => y.p), usos, hoy)[0]);
+    const e = lista.find(x => !x.hasta && lista[0].v - x.v <= .05) ?? lista[0]; // entre casi iguales, la que ya se puede usar
     piezas[l] = e.p; usadas.add(e.p.id);
     if (e.p.tipo !== pieza.tipo || distancia(color(e.p), color(pieza)) > 25) notas.push({ lugar: l, clase: 'reemplazo', pieza, prenda: e.p });
-    if (lista[0].hasta && lista[0] !== e && lista[0].v - e.v > .05) notas.push({ lugar: l, clase: 'descansa', prenda: lista[0].p, hasta: lista[0].hasta });
   }
   // Si el pin no muestra los zapatos, por ejemplo, se completa por color.
   for (const l of ['arriba', 'abajo', 'pies'].filter(l => !pide[l])) {
@@ -407,6 +410,9 @@ export function replicar(ref, { closet, usos, hoy, ocasion = 'casual' }) {
   }
   return { ...terminar(piezas, { usos, hoy, refs: [ref], ocasion }), notas };
 }
+
+// Día en que todas las prendas de la referencia estarán disponibles, o null si ya lo están.
+export const completaEl = o => o.avisos.map(a => a.hasta).sort().at(-1) ?? null;
 
 export function busquedaPinterest(prenda, closet) {
   const otro = TIPOS[prenda.tipo].lugar === 'abajo' ? 'arriba' : 'abajo';
