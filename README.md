@@ -8,11 +8,13 @@ Una app para el celular que arma outfits con tu propia ropa. Le tomas una foto a
 
 ## Qué puedes hacer
 
-- **Recibir tres outfits al día,** casuales o formales, con ideas de camisetilla, correa, medias y accesorios.
+- **Recibir tres outfits al día,** casuales, formales o para hacer deporte, con ideas de camisetilla, correa, medias y accesorios.
+- **Saber por qué combinan los colores** de cada outfit, y si alguna mezcla es arriesgada.
 - **Replicar un look de Pinterest:** compartes la imagen, marcas cada prenda y la app busca lo más parecido en tu clóset.
 - **Combinar una prenda** que ya elegiste.
 - **No repetir:** las camisetas descansan una semana y los pantalones, después de tres usos. Puedes cambiarlo en cada prenda.
 - **Apartar una prenda por hoy** si no está disponible: no se sugiere y al día siguiente vuelve sola.
+- **Llevar el lavado:** marcas lo que va a la lavadora y vuelve cuando esté limpio, o solo a los 7 días.
 - **Buscar en el clóset** y marcar tus favoritas.
 - **Ver en el calendario** qué te pusiste cada día y corregirlo.
 - **Retocar el recorte** con el dedo y tomar el color exacto con un gotero.

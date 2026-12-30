@@ -1,2 +1,2 @@
 // Único lugar donde se cambia la versión: subirla en cada publicación.
-self.VERSION = 10;
+self.VERSION = 11;

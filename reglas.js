@@ -1,21 +1,25 @@
 // Reglas puras: sin DOM ni base de datos, para poder probarlas con node --test.
 
 // lugar: dónde va en el outfit. usosMax: puestas antes de descansar 7 días; sin él, no hay límite.
+// deporte: 2 es ropa de deporte; 1, ropa normal que la completa. ocasion: la de fábrica, si no es casual.
 export const TIPOS = {
-  camiseta: { nombre: 'Camiseta', lugar: 'arriba', grupo: 'camiseta', nivel: 0, usosMax: 1, clima: 'cualquiera' },
-  deportiva: { nombre: 'Camiseta deportiva', lugar: 'arriba', grupo: 'camiseta', nivel: 0, usosMax: 1, clima: 'calor' },
+  camiseta: { nombre: 'Camiseta', deporte: 1, lugar: 'arriba', grupo: 'camiseta', nivel: 0, usosMax: 1, clima: 'cualquiera' },
+  deportiva: { nombre: 'Camiseta deportiva', deporte: 2, lugar: 'arriba', grupo: 'camiseta', nivel: 0, usosMax: 1, clima: 'calor' },
   polo: { nombre: 'Polo', lugar: 'arriba', grupo: 'camiseta', nivel: 0, usosMax: 1, clima: 'cualquiera' },
   camisa: { nombre: 'Camisa', lugar: 'arriba', grupo: 'camisa', nivel: 1, usosMax: 1, clima: 'cualquiera' },
   sueter: { nombre: 'Suéter', lugar: 'arriba', grupo: 'abrigo', nivel: 2, clima: 'frio' },
-  hoodie: { nombre: 'Hoodie', lugar: 'arriba', grupo: 'abrigo', nivel: 2, clima: 'frio' },
+  hoodie: { nombre: 'Hoodie', deporte: 1, lugar: 'arriba', grupo: 'abrigo', nivel: 2, clima: 'frio' },
+  buzo: { nombre: 'Hoodie sin capucha', deporte: 1, lugar: 'arriba', grupo: 'abrigo', nivel: 2, clima: 'frio' },
   chaqueta: { nombre: 'Chaqueta', lugar: 'capa', grupo: 'abrigo', nivel: 3, clima: 'frio' },
   jean: { nombre: 'Jean', lugar: 'abajo', grupo: 'largo', usosMax: 3, clima: 'cualquiera' },
   cargo: { nombre: 'Cargo', lugar: 'abajo', grupo: 'largo', usosMax: 3, clima: 'cualquiera' },
   tela: { nombre: 'Pantalón de tela', lugar: 'abajo', grupo: 'largo', usosMax: 3, clima: 'cualquiera' },
-  jogger: { nombre: 'Jogger', lugar: 'abajo', grupo: 'largo', usosMax: 3, clima: 'cualquiera' },
+  jogger: { nombre: 'Jogger', deporte: 1, lugar: 'abajo', grupo: 'largo', usosMax: 3, clima: 'cualquiera' },
+  sudadera: { nombre: 'Sudadera', deporte: 2, ocasion: 'deporte', lugar: 'abajo', grupo: 'largo', usosMax: 3, clima: 'cualquiera' },
   short: { nombre: 'Short', lugar: 'abajo', grupo: 'corto', usosMax: 3, clima: 'calor' },
-  tenis: { nombre: 'Tenis', lugar: 'pies', grupo: 'tenis', clima: 'cualquiera' },
-  formales: { nombre: 'Zapatos formales', lugar: 'pies', grupo: 'cerrado', clima: 'cualquiera' },
+  pantaloneta: { nombre: 'Pantaloneta deportiva', deporte: 2, ocasion: 'deporte', lugar: 'abajo', grupo: 'corto', usosMax: 3, clima: 'calor' },
+  tenis: { nombre: 'Tenis', deporte: 2, lugar: 'pies', grupo: 'tenis', clima: 'cualquiera' },
+  formales: { nombre: 'Zapatos formales', ocasion: 'formal', lugar: 'pies', grupo: 'cerrado', clima: 'cualquiera' },
   botas: { nombre: 'Botas', lugar: 'pies', grupo: 'cerrado', clima: 'cualquiera' },
   sandalias: { nombre: 'Sandalias o Crocs', lugar: 'pies', grupo: 'abierto', clima: 'calor' },
 };
@@ -44,18 +48,31 @@ export function fechasDe(id, usos, hasta) {
 // Puestas que aguanta antes de descansar: lo elegido para esa prenda (0 es sin límite) o lo normal de su tipo.
 export const usosMax = p => (p.usosMax ?? TIPOS[p.tipo]?.usosMax) || Infinity;
 
-// Puestas desde su último descanso. Siete días sin usarse reinician la cuenta.
+// Días en que se usó desde su último lavado. lavando y lavada guardan el día en que se puso a lavar.
+export function usosSinLavar(p, usos, hoy) {
+  const lavado = [p.lavando, p.lavada].filter(Boolean).sort().at(-1) ?? '';
+  return fechasDe(p.id, usos, hoy).filter(f => f > lavado);
+}
+
+// Puestas desde su último descanso o lavado. Siete días sin usarse reinician la cuenta.
 export function puestas(prenda, usos, hoy) {
-  const fechas = fechasDe(prenda.id, usos, hoy);
+  const fechas = usosSinLavar(prenda, usos, hoy);
   if (!fechas.length || diasEntre(fechas.at(-1), hoy) >= 7) return 0;
   let cuenta = 1;
   for (let i = 1; i < fechas.length; i++) cuenta = diasEntre(fechas[i - 1], fechas[i]) >= 7 ? 1 : cuenta + 1;
   return cuenta;
 }
 
+// Devuelve cuándo vuelve, o null si no se está lavando.
+export function lavandoHasta(prenda, hoy) {
+  const vuelve = prenda.lavando && sumarDias(prenda.lavando, 7);
+  return vuelve > hoy ? vuelve : null;
+}
+
 // null si se puede usar hoy; si no, la fecha en que vuelve a estar libre.
 export function descansaHasta(prenda, usos, hoy) {
-  return puestas(prenda, usos, hoy) < usosMax(prenda) ? null : sumarDias(fechasDe(prenda.id, usos, hoy).at(-1), 7);
+  const porUso = puestas(prenda, usos, hoy) < usosMax(prenda) ? null : sumarDias(fechasDe(prenda.id, usos, hoy).at(-1), 7);
+  return [porUso, lavandoHasta(prenda, hoy)].filter(Boolean).sort().at(-1) ?? null;
 }
 
 // ---------- Color ----------
@@ -67,7 +84,12 @@ export const COLORES = [
   ['celeste', '#9cc3e4'], ['azul claro', '#8faac2'], ['azul', '#2456ad'], ['azul medio', '#6681a3'], ['azul marino', '#1d2a4a'], ['morado', '#6b3f8c'], ['lila', '#bda6d8'],
 ].map(([nombre, hex]) => ({ nombre, hex }));
 
+const labs = new Map(); // al armar outfits se piden los mismos colores miles de veces
 export function lab(hex) {
+  if (!labs.has(hex)) labs.set(hex, aLab(hex));
+  return labs.get(hex);
+}
+function aLab(hex) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
   const f = t => t > .008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
   const x = f((.4124 * r + .3576 * g + .1805 * b) / .9505), y = f(.2126 * r + .7152 * g + .0722 * b), z = f((.0193 * r + .1192 * g + .9505 * b) / 1.089);
@@ -77,26 +99,63 @@ export const distancia = (a, b) => Math.hypot(...lab(a).map((v, i) => v - lab(b)
 export const nombreColor = hex => COLORES.reduce((m, c) => distancia(c.hex, hex) < distancia(m.hex, hex) ? c : m).nombre;
 
 const color = p => p.colores[0];
+// Naranja, amarillo y tierra. Opuestos de verdad son uno de estos y un azul, morado o azulado; verde y azul solo parecen lejos en Lab.
+const calido = (a, b) => { const tono = Math.atan2(b, a) * 180 / Math.PI; return tono > 45 && tono < 112; };
 function esNeutro(p) {
-  const [L, a, b] = lab(color(p));
-  return p.tipo === 'jean' || L < 18 || Math.hypot(a, b) < 14;
+  const [L, a, b] = lab(color(p)), croma = Math.hypot(a, b);
+  const tierra = croma < 32 && calido(a, b); // beige, café y oliva visten como neutros
+  return p.tipo === 'jean' || L < 18 || croma < 14 || tierra;
 }
 
-// 0 a 1: qué tan bien van dos prendas por color y estampado.
-export function armonia(p, q) {
+// v, de 0 a 1: qué tan bien van dos prendas por color y estampado. clase: por qué; de ahí sale la explicación.
+function relacion(p, q) {
   const [L1, a1, b1] = lab(color(p)), [L2, a2, b2] = lab(color(q));
   const contraste = Math.min(Math.abs(L1 - L2) / 50, 1);
   const n = esNeutro(p) + esNeutro(q);
-  let v;
-  if (n === 2) v = .7 + .2 * contraste;
-  else if (n === 1) v = .75 + .15 * contraste;
+  let v, clase;
+  if (n === 2) { v = .7 + .2 * contraste; clase = 'neutros'; }
+  else if (n === 1) { v = .75 + .15 * contraste; clase = 'acento'; }
   else {
     let h = Math.abs(Math.atan2(b1, a1) - Math.atan2(b2, a2)) * 180 / Math.PI;
     if (h > 180) h = 360 - h;
     const fuerza = Math.min(Math.hypot(a1, b1), Math.hypot(a2, b2)) / 60;
-    v = h < 25 ? .55 + .2 * contraste : h < 60 ? .55 : .5 - .3 * Math.min(fuerza, 1);
+    if (h < 25) { v = .55 + .2 * contraste; clase = 'tonos'; }
+    else if (h < 60) { v = .55; clase = 'vecinos'; }
+    else if (h > 130 && (calido(a1, b1) || calido(a2, b2))) { v = .6 - .15 * Math.min(fuerza, 1); clase = 'opuestos'; }
+    else { v = .5 - .3 * Math.min(fuerza, 1); clase = fuerza < .5 ? 'suaves' : 'choque'; }
   }
-  return p.estampado && q.estampado ? v - .35 : v;
+  return { v: p.estampado && q.estampado ? v - .35 : v, clase, contraste };
+}
+export const armonia = (p, q) => relacion(p, q).v;
+
+const PALETA = { choque: 'Mezcla arriesgada', suaves: 'Colores apagados', opuestos: 'Colores opuestos', vecinos: 'Colores vecinos', tonos: 'Tono sobre tono' };
+function razon(p, q) {
+  const { clase, contraste } = relacion(p, q), c = x => nombreColor(color(x));
+  const [neutro, otro] = esNeutro(p) ? [p, q] : [q, p];
+  const texto = {
+    neutros: contraste > .5 ? 'los dos son neutros, y el claro con el oscuro se separan bien' : 'son neutros de un tono parecido, así que se ve sobrio y parejo',
+    acento: `el ${neutro.tipo === 'jean' ? 'jean' : c(neutro)} hace de neutro y deja que resalte el ${c(otro)}`,
+    tonos: contraste > .4 ? 'es el mismo color en claro y oscuro' : 'son casi el mismo tono y se ven como un conjunto',
+    vecinos: 'son colores vecinos: pasan de uno a otro sin cortar',
+    opuestos: 'son colores opuestos y cada uno hace resaltar al otro',
+    suaves: 'son colores distintos, pero apagados, y no compiten',
+    choque: 'los dos colores son fuertes y compiten; es lo más arriesgado del outfit',
+  }[clase];
+  return `${describir(p)} con ${describir(q)}: ${texto}${p.estampado && q.estampado ? '. Además, dos estampados juntos se roban la atención' : ''}.`;
+}
+
+// { paleta, razones }: por qué van (o no) los colores de un outfit. null si hay menos de dos prendas.
+export function explicar(piezas) {
+  const ps = LUGARES.map(l => piezas[l]).filter(Boolean);
+  if (ps.length < 2) return null;
+  const pares = Object.keys(PESOS).map(k => [k, ...k.split('-').map(l => piezas[l])]).filter(([, p, q]) => p && q);
+  const clases = pares.map(([, p, q]) => relacion(p, q).clase);
+  const vivos = ps.filter(p => !esNeutro(p)).length;
+  const manda = Object.keys(PALETA).find(c => clases.includes(c));
+  const paleta = vivos > 1 ? PALETA[manda] : vivos ? 'Neutros con un color' : 'Solo neutros';
+  // Las parejas que se tocan siempre se explican; las demás, solo si son las que dan nombre a la paleta.
+  const razones = pares.filter(([k], i) => ['arriba-abajo', 'abajo-pies', 'capa-arriba'].includes(k) || clases[i] === manda).map(([, p, q]) => razon(p, q));
+  return { paleta, razones };
 }
 
 // k-means sobre píxeles RGB [r,g,b,...]. Devuelve [{hex, peso}] de mayor a menor.
@@ -127,18 +186,21 @@ export function paleta(px, k = 3) {
 // "camiseta blanca", "botas negras": los colores compuestos ("gris oscuro") no cambian.
 function concordar(nombre, c) {
   if (!/^(blanc|negr|roj|amarill|morad|rosad)o$/.test(c)) return c;
-  return (/^(cami|chaq|botas|sand|correa|medias)/i.test(nombre) ? c.slice(0, -1) + 'a' : c) + (/s$/.test(nombre) ? 's' : '');
+  return (/^(cami|chaq|botas|sand|correa|medias|sudadera|pantaloneta)/i.test(nombre) ? c.slice(0, -1) + 'a' : c) + (/s$/.test(nombre) ? 's' : '');
 }
 export function describir(p) {
   const nombre = TIPOS[p.tipo].nombre.toLowerCase();
   const [uno, dos] = p.colores.map(c => concordar(nombre, nombreColor(c)));
   return `${nombre}${FRASE_PATRON[p.patron] ?? ''} ${uno}${FRASE_PATRON[p.patron] && dos && dos !== uno ? ' y ' + dos : ''}`;
 }
-const sirveOcasion = (p, ocasion) => p.ocasion === 'ambas' || p.ocasion === ocasion;
+const sirveOcasion = (p, ocasion) => p.ocasion === ocasion || (ocasion === 'deporte' ? p.ocasion !== 'formal' && !!TIPOS[p.tipo].deporte : p.ocasion === 'ambas');
+// En Deporte va primero la ropa deportiva; la normal solo completa.
+const gusto = (ps, ocasion) => ocasion === 'deporte' ? .5 * ps.filter(p => TIPOS[p.tipo].deporte === 2 || p.ocasion === 'deporte').length / ps.length : 0;
 const sirveClima = (p, clima) => p.clima === 'cualquiera' || clima === 'templado' || p.clima === clima;
 export const activas = closet => closet.filter(p => !p.archivada && !p.pendiente);
-// Las que se pueden sugerir: la marca de "no disponible" guarda la fecha y al día siguiente ya no cuenta.
-export const sugeribles = (closet, hoy) => activas(closet).filter(p => p.noDisponible !== hoy);
+// Las que hoy no se pueden sugerir: la marca de "no disponible" guarda la fecha y al día siguiente ya no cuenta.
+export const apartada = (p, hoy) => p.noDisponible === hoy || !!lavandoHasta(p, hoy);
+export const sugeribles = (closet, hoy) => activas(closet).filter(p => !apartada(p, hoy));
 export const piezasDe = outfit => LUGARES.map(l => outfit.piezas[l]).filter(Boolean);
 export const claveDe = outfit => piezasDe(outfit).map(p => p.id).join('|');
 
@@ -191,16 +253,25 @@ function puntajeColor(piezas) {
     const [a, b] = par.split('-').map(l => piezas[l]);
     if (a && b) { s += w * armonia(a, b); t += w; }
   }
-  return t ? s / t : .5;
+  // La ropa de deporte abajo no va con camisa ni zapatos de vestir, aunque el color cuadre.
+  const deporte = ['pantaloneta', 'sudadera'].includes(piezas.abajo?.tipo) && (piezas.arriba?.tipo === 'camisa' || ['formales', 'botas'].includes(piezas.pies?.tipo));
+  return (t ? s / t : .5) - (deporte ? .25 : 0);
+}
+
+// Un choque de color se perdona si esas dos prendas se parecen a las de una misma referencia guardada.
+function choques(piezas, refs) {
+  const hay = Object.keys(PESOS).map(k => k.split('-')).filter(([a, b]) => piezas[a] && piezas[b] && relacion(piezas[a], piezas[b]).clase === 'choque');
+  const enRef = par => refs.some(ref => { const r = repartir(ref.piezas); return par.every(l => r[l] && parecido(r[l], piezas[l]) > .8); });
+  return { hay: hay.length > 0, sinRef: hay.some(par => !enRef(par)) };
 }
 
 export function accesorio(piezas, ref, ocasion) {
   if (ref?.accesorios?.length) return `${ref.accesorios.join(', ').toLowerCase()}, como en tu referencia`;
   if (ocasion === 'formal') return 'reloj metálico';
+  if (ocasion === 'deporte') return 'reloj deportivo o gorra';
   const visibles = Object.values(piezas).filter(Boolean);
-  if (!visibles.some(p => !esNeutro(p))) return 'gorra de un color vivo para darle un punto de color';
-  const calido = visibles.some(p => !esNeutro(p) && lab(color(p))[2] > 15);
-  return calido ? 'reloj con correa café' : 'cadena o reloj plateado';
+  if (visibles.some(p => p.tipo !== 'jean' && lab(color(p))[0] >= 18 && lab(color(p))[2] > 15)) return 'reloj con correa café'; // algo cálido
+  return visibles.some(p => !esNeutro(p)) ? 'cadena o reloj plateado' : 'gorra de un color vivo para darle un punto de color';
 }
 
 // Lo que va por debajo: camisetilla, correa y medias. Devuelve [{ que, color, hex, porque }].
@@ -209,7 +280,7 @@ export function complementos(piezas) {
   const pon = (que, c, porque) => r.push({ que, color: concordar(que, c), hex: COLORES.find(x => x.nombre === c).hex, porque });
   const L = p => lab(color(p))[0];
   if (arriba && arriba.tipo !== 'deportiva') {
-    if (['hoodie', 'sueter', 'chaqueta'].includes(arriba.tipo)) pon('Camisetilla', 'blanco', 'se ve bien si asoma en el cuello');
+    if (['hoodie', 'buzo', 'sueter', 'chaqueta'].includes(arriba.tipo)) pon('Camisetilla', 'blanco', 'se ve bien si asoma en el cuello');
     else if (L(arriba) > 75) pon('Camisetilla', 'gris claro', 'debajo de una prenda clara, la blanca se marca más');
     else if (L(arriba) < 35) pon('Camisetilla', 'negro', 'no se nota debajo de una prenda oscura');
     else pon('Camisetilla', 'blanco', 'va con cualquier color medio');
@@ -230,7 +301,9 @@ function terminar(piezas, { usos, hoy, refs = [], ocasion }) {
     const hasta = descansaHasta(p, usos, hoy);
     if (hasta) avisos.push({ id: p.id, hasta });
   }
-  return { piezas, avisos, complementos: complementos(piezas), accesorio: accesorio(piezas, valor > .75 ? ref : null, ocasion) };
+  const colores = explicar(piezas), c = choques(piezas, refs);
+  if (c.hay && !c.sinRef) colores.paleta += ', como en tu referencia';
+  return { piezas, avisos, ocasion, colores, complementos: complementos(piezas).filter(x => ocasion !== 'deporte' || x.que === 'Medias'), accesorio: accesorio(piezas, valor > .75 ? ref : null, ocasion) };
 }
 
 // Prendas válidas para un lugar. Si todas descansan, deja solo la que lleva más tiempo sin usarse.
@@ -255,15 +328,21 @@ export function armar({ closet, usos, hoy, ocasion, clima, refs = [], fija = nul
     if (!frescura.has(p.id)) { const u = fechasDe(p.id, usos, hoy).at(-1); frescura.set(p.id, u ? Math.min(diasEntre(u, hoy), 30) / 30 : 1); }
     return frescura.get(p.id);
   };
+  const pedidas = refs.map(r => repartir(r.piezas)), afines = new Map();
+  const afin = (l, p) => {
+    if (!afines.has(p.id)) afines.set(p.id, Math.max(0, ...pedidas.filter(r => r[l]).map(r => parecido(r[l], p))));
+    return afines.get(p.id);
+  };
   const o = l => op[l].length ? op[l] : [null];
   let todos = [];
   for (const arriba of o('arriba')) for (const abajo of o('abajo')) for (const pies of o('pies')) {
     const piezas = { arriba, abajo, pies };
     const f = Object.values(piezas).filter(Boolean);
-    todos.push({ piezas, v: puntajeColor(piezas) + .08 * f.reduce((s, p) => s + fresco(p), 0) / f.length });
+    const v = puntajeColor(piezas) + gusto(f, ocasion) + .08 * f.reduce((s, p) => s + fresco(p), 0) / f.length;
+    todos.push({ piezas, v, previo: v + .8 * Object.entries(piezas).reduce((s, [l, p]) => s + (p ? afin(l, p) : 0), 0) / f.length });
   }
-  // Las referencias cuestan más de calcular: solo sobre los mejores por color.
-  todos = todos.sort((a, b) => b.v - a.v).slice(0, 600);
+  // Comparar con cada referencia cuesta más: solo sobre los mejores por color y parecido prenda a prenda.
+  todos = todos.sort((a, b) => b.previo - a.previo).slice(0, 600);
 
   const capas = lugarFija === 'capa' ? [fija] : clima === 'frio' ? aptas.filter(p => TIPOS[p.tipo].nivel >= 2) : [];
   for (const t of todos) {
@@ -273,6 +352,7 @@ export function armar({ closet, usos, hoy, ocasion, clima, refs = [], fija = nul
       if (c) t.piezas = { capa: c.p, ...t.piezas };
     } else if (lugarFija === 'capa') t.piezas = { capa: fija, ...t.piezas };
     t.v += .8 * mejorRef(t.piezas, refs).valor;
+    if (choques(t.piezas, refs).sinRef) t.v -= 5; // al final de la fila: solo sale si no queda otra
     t.clave = claveDe(t);
   }
   todos = todos.filter(t => !vistos.has(t.clave));
@@ -294,7 +374,7 @@ export function alternativas(outfit, lugar, { closet, usos, hoy, ocasion, clima 
     .filter(p => lugar === 'capa' ? base && puedeSerCapa(p, base) : TIPOS[p.tipo].lugar === lugar)
     .filter(p => !piezasDe(outfit).some(x => x.id === p.id))
     .filter(p => (!ocasion || sirveOcasion(p, ocasion)) && (!clima || sirveClima(p, clima)))
-    .map(p => ({ prenda: p, hasta: descansaHasta(p, usos, hoy), v: puntajeColor({ ...outfit.piezas, [lugar]: p }) }))
+    .map(p => ({ prenda: p, hasta: descansaHasta(p, usos, hoy), v: puntajeColor({ ...outfit.piezas, [lugar]: p }) + gusto([p], ocasion) }))
     .sort((a, b) => !!a.hasta - !!b.hasta || b.v - a.v);
 }
 export const cambiar = (outfit, lugar, prenda, ctx) => terminar({ ...outfit.piezas, [lugar]: prenda }, ctx);

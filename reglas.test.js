@@ -1,7 +1,7 @@
 // Correr con: node --test app/reglas.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { alternativas, armar, armonia, cambiar, claveDe, complementos, descansaHasta, describir, fechaLocal, nombreColor, paleta, puestas, replicar, sumarDias } from './reglas.js';
+import { alternativas, armar, armonia, cambiar, claveDe, complementos, descansaHasta, describir, explicar, fechaLocal, nombreColor, paleta, puestas, replicar, sumarDias, usosSinLavar } from './reglas.js';
 
 const P = (id, tipo, hex, extra = {}) => ({ id, tipo, colores: [hex], corte: 'normal', estampado: false, ocasion: 'casual', clima: 'cualquiera', ...extra });
 const usosDe = (id, ...fechas) => fechas.map(fecha => ({ fecha, prendas: [id] }));
@@ -195,4 +195,77 @@ test('camisetilla, correa y medias según el outfit', () => {
   assert.deepEqual(c({ arriba: P('', 'deportiva', '#2456ad'), abajo: P('', 'short', '#161616'), pies: P('', 'sandalias', '#161616') }), {});
   assert.deepEqual(complementos({ arriba: blanca, abajo: jean, pies: blancos }).map(x => x.hex), ['#c4c4c4', '#161616', '#f7f7f5']);
   assert.deepEqual(complementos({}), []);
+});
+
+test('lavando: 7 días fuera, ni siendo lo único, y vuelve sola', () => {
+  const lava = { ...closet[4], lavando: '2026-12-24' }; // un hoodie, que por uso nunca descansa
+  assert.equal(descansaHasta(lava, [], hoy), '2026-12-31');
+  assert.equal(descansaHasta(lava, [], '2026-12-31'), null);
+  assert.equal(descansaHasta({ ...closet[0], lavando: '2026-12-21' }, usosDe('blanca', '2026-12-24'), hoy), '2026-12-31', 'manda la fecha más lejana');
+  const c = [{ ...closet[0], lavando: hoy }, closet[5], closet[8]];
+  assert.deepEqual(armar({ ...base, closet: c }).falta, ['arriba']);
+  assert.deepEqual(armar({ ...base, closet: c, hoy: '2027-01-01' }).falta, []);
+  assert.deepEqual(armar({ ...base, closet: c, fija: c[0] }).outfits[0].avisos, [{ id: 'blanca', hasta: '2027-01-01' }]);
+});
+
+test('colores: los clásicos ganan a los que chocan y cada outfit dice por qué', () => {
+  const de = (tipo, c) => P(tipo + c, tipo, c);
+  const celeste = de('camisa', '#9cc3e4'), beige = de('tela', '#cdb28c'), azul = de('camiseta', '#2456ad'), naranja = de('tela', '#e27a2c'), rojo = de('camiseta', '#c4202b'), verde = de('tela', '#347c47');
+  assert.ok(armonia(celeste, beige) > .75);
+  assert.ok(armonia(azul, naranja) > armonia(rojo, verde));
+  const e = (arriba, abajo, pies) => explicar({ arriba, abajo, pies });
+  assert.deepEqual(e(celeste, beige), { paleta: 'Neutros con un color', razones: ['camisa celeste con pantalón de tela beige: el beige hace de neutro y deja que resalte el celeste.'] });
+  assert.equal(e(azul, naranja).paleta, 'Colores opuestos');
+  assert.notEqual(e(azul, verde).paleta, 'Colores opuestos');
+  assert.equal(e(closet[0], closet[7], closet[9]).paleta, 'Solo neutros');
+  const mal = e(rojo, closet[7], de('tenis', '#347c47'));
+  assert.equal(mal.paleta, 'Mezcla arriesgada');
+  assert.ok(mal.razones.some(r => /camiseta roja con tenis verde.*compiten/.test(r)), 'avisa aunque no se toquen');
+  assert.match(e({ ...rojo, estampado: true }, { ...verde, estampado: true }).razones[0], /dos estampados/);
+  assert.match(explicar({ capa: closet[4], arriba: closet[0], abajo: closet[7], pies: de('tenis', '#347c47') }).razones.join(), /hoodie verde con tenis verde: son casi/);
+  assert.equal(explicar({ arriba: rojo }), null);
+  assert.ok(armar({ ...base, closet }).outfits.every(o => o.colores.razones.length >= 2));
+});
+
+test('prendas nuevas: nombre, lugar y nada de deporte con camisa', () => {
+  assert.equal(describir(P('', 'sudadera', '#161616')), 'sudadera negra');
+  assert.equal(describir(P('', 'pantaloneta', '#c4202b')), 'pantaloneta deportiva roja');
+  assert.equal(describir(P('', 'buzo', '#161616')), 'hoodie sin capucha negro');
+  const c = [P('camisa', 'camisa', '#f7f7f5'), P('gris', 'camiseta', '#868686'), P('sud', 'sudadera', '#161616'), closet[8]];
+  assert.equal(armar({ ...base, closet: c, n: 1 }).outfits[0].piezas.arriba.id, 'gris');
+  const frio = armar({ ...base, clima: 'frio', closet: [closet[0], P('buzo', 'buzo', '#868686'), c[2], closet[8]], n: 5 });
+  assert.ok(frio.outfits.some(o => o.piezas.capa?.id === 'buzo'));
+});
+
+test('ya está limpia: queda libre y sin puestas; sin lavar vuelve a los 7 días', () => {
+  const u = usosDe('blanca', '2026-12-23');
+  const limpia = { ...closet[0], lavada: '2026-12-23' };
+  assert.equal(descansaHasta(limpia, u, hoy), null);
+  assert.equal(puestas(limpia, u, hoy), 0);
+  assert.deepEqual(usosSinLavar(limpia, u, hoy), []);
+  assert.equal(descansaHasta(limpia, [...u, ...usosDe('blanca', hoy)], hoy), '2027-01-01', 'usarla después vuelve a contar');
+  assert.equal(descansaHasta(closet[0], u, '2026-12-30'), null);
+  assert.deepEqual(usosSinLavar(closet[0], u, '2026-12-30'), ['2026-12-23'], 'libre, pero sigue sin lavar');
+});
+
+test('mezcla arriesgada: al final, salvo que venga de una referencia', () => {
+  const c = [P('roja', 'camiseta', '#c4202b'), P('verde', 'tela', '#347c47'), closet[5], closet[8]];
+  const con = refs => armar({ ...base, closet: c, refs, n: 5 }).outfits;
+  assert.deepEqual(con([]).map(o => o.piezas.abajo.id), ['jclaro', 'verde']);
+  assert.equal(con([]).at(-1).colores.paleta, 'Mezcla arriesgada');
+  const ref = { piezas: [P('', 'camiseta', '#c02030'), P('', 'tela', '#357a48')] };
+  assert.equal(con([ref])[0].piezas.abajo.id, 'verde');
+  assert.equal(con([ref])[0].colores.paleta, 'Mezcla arriesgada, como en tu referencia');
+  assert.equal(con([{ piezas: [P('', 'camiseta', '#c02030')] }])[0].piezas.abajo.id, 'jclaro', 'una referencia de una sola prenda no la respalda');
+});
+
+test('deporte: primero lo deportivo, lo normal completa y no se cuela en casual', () => {
+  const pant = P('pant', 'pantaloneta', '#161616', { ocasion: 'deporte' }), jog = P('jog', 'jogger', '#868686');
+  const c = [...closet, pant, jog, P('fz', 'formales', '#161616', { ocasion: 'formal' })];
+  const r = armar({ ...base, closet: c, ocasion: 'deporte', n: 99 }).outfits;
+  assert.deepEqual([r[0].piezas.arriba.id, r[0].piezas.abajo.id], ['barca', 'pant']);
+  assert.ok(r.every(o => ['pant', 'jog'].includes(o.piezas.abajo.id) && o.piezas.arriba.id !== 'rayas' && o.piezas.pies.id !== 'fz'));
+  assert.ok(r[0].complementos.every(x => x.que === 'Medias'));
+  assert.ok(armar({ ...base, closet: c, n: 99 }).outfits.every(o => o.piezas.abajo.id !== 'pant'));
+  assert.ok(armar({ ...base, closet: [closet[0], jog, closet[8]], ocasion: 'deporte' }).outfits.length, 'sin ropa deportiva también arma');
 });
