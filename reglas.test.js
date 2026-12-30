@@ -1,7 +1,7 @@
 // Correr con: node --test app/reglas.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { alternativas, armar, armonia, cambiar, claveDe, complementos, descansaHasta, describir, explicar, fechaLocal, nombreColor, paleta, puestas, replicar, sumarDias, usosSinLavar } from './reglas.js';
+import { alternativas, armar, armonia, cambiar, claveDe, complementos, descansaHasta, describir, explicar, fechaLocal, limpia as marcarLimpia, nombreColor, paleta, puestas, replicar, sumarDias, usosSinLavar } from './reglas.js';
 
 const P = (id, tipo, hex, extra = {}) => ({ id, tipo, colores: [hex], corte: 'normal', estampado: false, ocasion: 'casual', clima: 'cualquiera', ...extra });
 const usosDe = (id, ...fechas) => fechas.map(fecha => ({ fecha, prendas: [id] }));
@@ -244,6 +244,7 @@ test('ya está limpia: queda libre y sin puestas; sin lavar vuelve a los 7 días
   assert.equal(puestas(limpia, u, hoy), 0);
   assert.deepEqual(usosSinLavar(limpia, u, hoy), []);
   assert.equal(descansaHasta(limpia, [...u, ...usosDe('blanca', hoy)], hoy), '2027-01-01', 'usarla después vuelve a contar');
+  for (const p of [closet[0], { ...closet[4], lavando: '2026-12-24' }]) assert.equal(descansaHasta(marcarLimpia(p, u, hoy), u, hoy), null, 'por uso o a mano, limpia es libre');
   assert.equal(descansaHasta(closet[0], u, '2026-12-30'), null);
   assert.deepEqual(usosSinLavar(closet[0], u, '2026-12-30'), ['2026-12-23'], 'libre, pero sigue sin lavar');
 });

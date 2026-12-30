@@ -48,6 +48,9 @@ export function fechasDe(id, usos, hasta) {
 // Puestas que aguanta antes de descansar: lo elegido para esa prenda (0 es sin límite) o lo normal de su tipo.
 export const usosMax = p => (p.usosMax ?? TIPOS[p.tipo]?.usosMax) || Infinity;
 
+// Como queda al marcarla limpia: lavada es el día en que empezó el periodo, y lo usado hasta entonces ya no cuenta.
+export const limpia = (p, usos, hoy) => ({ ...p, lavada: sumarDias(descansaHasta(p, usos, hoy), -7), lavando: undefined });
+
 // Días en que se usó desde su último lavado. lavando y lavada guardan el día en que se puso a lavar.
 export function usosSinLavar(p, usos, hoy) {
   const lavado = [p.lavando, p.lavada].filter(Boolean).sort().at(-1) ?? '';
@@ -69,6 +72,7 @@ export function lavandoHasta(prenda, hoy) {
   return vuelve > hoy ? vuelve : null;
 }
 
+// Descanso y lavado son el mismo periodo de 7 días: empieza al llegar al límite de usos o al marcarla a lavar.
 // null si se puede usar hoy; si no, la fecha en que vuelve a estar libre.
 export function descansaHasta(prenda, usos, hoy) {
   const porUso = puestas(prenda, usos, hoy) < usosMax(prenda) ? null : sumarDias(fechasDe(prenda.id, usos, hoy).at(-1), 7);

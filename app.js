@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import {
   COLORES, LUGARES, NOMBRE_LUGAR, PATRONES, TIPOS, activas, alternativas, apartada, armar, busquedaPinterest, cambiar, claveDe, descansaHasta,
-  describir, fechaLocal, fechasDe, lab, lavandoHasta, nombreColor, piezasDe, puestas, replicar, usosMax, usosSinLavar,
+  describir, fechaLocal, fechasDe, lab, limpia, nombreColor, piezasDe, puestas, replicar, usosMax, usosSinLavar,
 } from './reglas.js';
 
 const $ = s => document.querySelector(s);
@@ -139,10 +139,10 @@ function tela({ colores: [a, b], patron }) {
 
 function mini(p, onclick, mas = {}) {
   const hasta = descansaHasta(p, e.usos, hoy());
-  const fuera = p.noDisponible === hoy(), lava = lavandoHasta(p, hoy());
-  const estado = p.pendiente ? 'Pendiente' : lava ? 'Lavando' : fuera ? 'Hoy no' : hasta ? 'Libre ' + fechaBonita(hasta, { day: 'numeric', month: 'short' }) : '';
+  const fuera = p.noDisponible === hoy();
+  const estado = p.pendiente ? 'Pendiente' : fuera ? 'Hoy no' : hasta ? 'Libre ' + fechaBonita(hasta, { day: 'numeric', month: 'short' }) : '';
   const nombre = p.pendiente ? 'Prenda pendiente' : mayus(describir(p));
-  return h(onclick ? 'button' : 'div', { type: onclick && 'button', class: 'prenda', 'data-prenda': p.id, onclick, 'aria-label': nombre + (fuera ? ', no disponible hoy' : '') + (hasta ? (lava ? ', lavando hasta ' : ', descansa hasta ') + corta(hasta) : ''), ...mas },
+  return h(onclick ? 'button' : 'div', { type: onclick && 'button', class: 'prenda', 'data-prenda': p.id, onclick, 'aria-label': nombre + (fuera ? ', no disponible hoy' : '') + (hasta ? ', en lavado hasta ' + corta(hasta) : ''), ...mas },
     h('img', { src: url(p.foto), alt: '', loading: 'lazy' }), estado && h('span', {}, estado));
 }
 
@@ -161,7 +161,7 @@ function tarjeta(o, { alCambiar, alUsar, alApartar }) {
     t.replaceChildren(...[mesa,
       h('div', { class: 'muestras' }, piezas.map(p => h('div', { class: 'muestra' }, h('i', { color: tela(p) }), mayus(describir(p))))),
       o.colores && h('details', { class: 'porque' }, h('summary', {}, o.colores.paleta), o.colores.razones.map(x => h('p', {}, mayus(x)))),
-      ...o.avisos.map(a => h('p', { class: 'alerta' }, `${mayus(describir(buscar(a.id)))} ${lavandoHasta(buscar(a.id), hoy()) ? 'se está lavando' : 'descansa'} hasta el ${corta(a.hasta)}.`)),
+      ...o.avisos.map(a => h('p', { class: 'alerta' }, `${mayus(describir(buscar(a.id)))} está en lavado hasta el ${corta(a.hasta)}.`)),
       ...(o.notas ?? []).map(notaRef),
       o.complementos.length > 0 && h('ul', { class: 'complementos', 'aria-label': 'Complementos' }, o.complementos.map(c => h('li', {}, h('i', { color: c.hex }), h('span', {}, h('b', {}, `${c.que} ${c.color}`), h('small', {}, mayus(c.porque) + '.'))))),
       h('p', { class: 'nota' }, 'Accesorio: ' + o.accesorio + '.'),
@@ -189,7 +189,7 @@ function notaRef(n) {
   const quiere = n.pieza && describir(n.pieza);
   const texto = n.clase === 'falta' ? (quiere ? `La referencia lleva ${quiere} y no tienes nada parecido${apartadas(n.lugar).length ? ' disponible hoy' : ''}.` : `${apartadas(n.lugar).length ? 'Hoy no tienes disponible' : 'Te falta registrar'}: ${NOMBRE_LUGAR[n.lugar]}.`)
     : n.clase === 'reemplazo' ? `La referencia lleva ${quiere}. Lo más parecido que tienes libre: ${describir(n.prenda)}.`
-      : `Tu ${describir(n.prenda)} se parece más, pero descansa hasta el ${corta(n.hasta)}.`;
+      : `Tu ${describir(n.prenda)} se parece más, pero está en lavado hasta el ${corta(n.hasta)}.`;
   return h('p', {}, texto);
 }
 
@@ -198,7 +198,7 @@ function elegirPieza(o, lugar, listo) {
   const alt = alternativas(o, lugar, o.notas ? { ...ctx(), ocasion: null, clima: null } : { ...ctx(), ocasion: o.ocasion });
   const poner = p => { listo({ ...cambiar(o, lugar, p, { ...ctx(), ocasion: o.ocasion }), notas: o.notas?.filter(n => n.lugar !== lugar) }); s.cerrar(); };
   s.poner(
-    alt.length ? h('p', { class: 'nota' }, 'Primero las que mejor combinan. Las que tienen fecha están en descanso.') : h('p', {}, lugar === 'capa' ? 'No tienes otra prenda disponible que vaya encima de esta.' : 'No tienes otra disponible que sirva para este clima y ocasión.'),
+    alt.length ? h('p', { class: 'nota' }, 'Primero las que mejor combinan. Las que tienen fecha están en lavado.') : h('p', {}, lugar === 'capa' ? 'No tienes otra prenda disponible que vaya encima de esta.' : 'No tienes otra disponible que sirva para este clima y ocasión.'),
     h('div', { class: 'rejilla' }, alt.map(a => mini(a.prenda, () => poner(a.prenda)))),
     lugar === 'capa' && o.piezas.capa && boton('Quitar la capa', () => poner(undefined), 'ancho'));
 }
@@ -238,8 +238,7 @@ async function marcarDisponible(p, si) {
 // ---------- Lavado ----------
 
 const lavar = async ps => { await db.ponerVarios({ prendas: ps.map(p => ({ ...buscar(p.id), lavando: hoy() })) }); await cambio(); };
-// lavada conserva el día en que entró a lavar: lo usado hasta entonces ya no cuenta.
-const limpiar = async ps => { await db.ponerVarios({ prendas: ps.map(p => ({ ...buscar(p.id), lavada: buscar(p.id).lavando, lavando: undefined })) }); await cambio(); };
+const limpiar = async ps => { await db.ponerVarios({ prendas: ps.map(p => limpia(buscar(p.id), e.usos, hoy())) }); await cambio(); };
 
 function lavarRopa() {
   const s = hoja('Lavar ropa'), ps = activas(e.prendas), usada = p => usosSinLavar(p, e.usos, hoy()).length > 0;
@@ -252,10 +251,10 @@ function lavarRopa() {
       ids.has(p.id) ? ids.delete(p.id) : ids.add(p.id); ev.currentTarget.setAttribute('aria-pressed', String(ids.has(p.id))); contar();
     }, { 'aria-pressed': String(ids.has(p.id)) }))));
   };
-  const dentro = ps.filter(p => lavandoHasta(p, hoy())), fuera = ps.filter(p => !dentro.includes(p)).sort((a, b) => usada(b) - usada(a));
+  const dentro = ps.filter(p => descansaHasta(p, e.usos, hoy())), fuera = ps.filter(p => !dentro.includes(p)).sort((a, b) => usada(b) - usada(a));
   s.poner(
-    dentro.length > 0 && grupo('Lavando ahora', 'Quita las que todavía no estén limpias.', dentro, () => true, 'Ya están limpias', async v => { await limpiar(v); avisar('Listas para usar otra vez.'); }),
-    fuera.length > 0 && grupo('Poner a lavar', 'Vienen marcadas las que usaste desde su último lavado, menos los zapatos.', fuera, p => usada(p) && TIPOS[p.tipo].lugar !== 'pies', 'Poner a lavar', async v => { await lavar(v); avisar(`Lavando. Si no las marcas limpias antes, vuelven en 7 días.`); }));
+    dentro.length > 0 && grupo('En lavado', 'Entran solas al llegar a su límite de usos. Quita las que todavía no estén limpias.', dentro, p => !usoDe(hoy()).includes(p), 'Ya están limpias', async v => { await limpiar(v); avisar('Listas para usar otra vez.'); }),
+    fuera.length > 0 && grupo('Poner a lavar', 'Son las que aún aguantan otra puesta. Vienen marcadas las que ya usaste, menos los zapatos.', fuera, p => usada(p) && TIPOS[p.tipo].lugar !== 'pies', 'Poner a lavar', async v => { await lavar(v); avisar(`Lavando. Si no las marcas limpias antes, vuelven en 7 días.`); }));
 }
 
 // ---------- Mimimi ----------
@@ -556,7 +555,7 @@ async function formPrenda(prenda, archivo) {
       chips('Tela', Object.entries(PATRONES), p.patron ?? (p.estampado ? null : 'liso'), v => { p.patron = v; p.estampado = v !== 'liso'; }),
       chips('Para', [...OCASIONES, ['ambas', 'Casual y formal']], p.ocasion, v => p.ocasion = v),
       chips('Clima', [['calor', 'Calor'], ['frio', 'Frío'], ['cualquiera', 'Cualquiera']], p.clima, v => p.clima = v),
-      ...(p.tipo ? [h('div', { class: 'pila', style: 'gap:8px' }, chips('Después de usarla un día', REPETIR, usosMax(p) === Infinity ? 0 : usosMax(p), v => p.usosMax = v), h('p', { class: 'nota' }, 'Al llegar a ese límite descansa 7 días. Si pasa 7 días sin usarse, la cuenta empieza de nuevo.'))] : []));
+      ...(p.tipo ? [h('div', { class: 'pila', style: 'gap:8px' }, chips('Después de usarla un día', REPETIR, usosMax(p) === Infinity ? 0 : usosMax(p), v => p.usosMax = v), h('p', { class: 'nota' }, 'Al llegar a ese límite entra en lavado 7 días. Si pasa 7 días sin usarse, la cuenta empieza de nuevo.'))] : []));
     pintarColores();
   };
   pintarForm();
@@ -688,7 +687,7 @@ const botonBorrar = (p, cerrar) => boton('Borrar prenda', intentar(async () => {
 function verPrenda(p) {
   if (p.pendiente) return formPrenda(p);
   const s = hoja(mayus(describir(p)));
-  const lava = lavandoHasta(p, hoy()), fechas = fechasDe(p.id, e.usos, hoy()), hasta = descansaHasta(p, e.usos, hoy()), quedan = usosMax(p) - puestas(p, e.usos, hoy());
+  const fechas = fechasDe(p.id, e.usos, hoy()), hasta = descansaHasta(p, e.usos, hoy()), quedan = usosMax(p) - puestas(p, e.usos, hoy());
   const r = h('div', { class: 'pila' });
   const corazon = h('button', { type: 'button', class: 'corazon', 'aria-pressed': String(!!p.favorita), onclick: intentar(async () => {
     p = { ...buscar(p.id), favorita: !p.favorita };
@@ -697,7 +696,7 @@ function verPrenda(p) {
     if (p.favorita && !sinMovimiento.matches) corazon.firstChild.animate([{ scale: 1 }, { scale: 1.3 }, { scale: 1 }], { delay: 750, duration: 320, easing: 'ease-out' });
   }) }, h('i', {}, h('b')), 'Favorita');
   s.poner(h('div', { class: 'previa' }, h('img', { src: url(p.foto), alt: describir(p) })),
-    h('p', {}, fechas.length ? `Te la pusiste ${fechas.length} ${fechas.length === 1 ? 'vez' : 'veces'}. La última, el ${corta(fechas.at(-1))}.` : 'Todavía no te la has puesto.', hasta ? ` ${lava ? 'Se está lavando y vuelve' : 'Descansa hasta'} el ${corta(hasta)}.` : quedan > 0 && quedan < Infinity && fechas.length ? ` Puedes ponértela ${quedan === 1 ? 'una vez' : quedan + ' veces'} antes de que descanse.` : ''),
+    h('p', {}, fechas.length ? `Te la pusiste ${fechas.length} ${fechas.length === 1 ? 'vez' : 'veces'}. La última, el ${corta(fechas.at(-1))}.` : 'Todavía no te la has puesto.', hasta ? ` En lavado hasta el ${corta(hasta)}.` : quedan > 0 && quedan < Infinity && fechas.length ? ` Puedes ponértela ${quedan === 1 ? 'una vez' : quedan + ' veces'} antes de lavarla.` : ''),
     corazon, r,
     h('div', { class: 'pila' },
       !p.archivada && boton('Combinar con esta', function combinar() {
@@ -705,8 +704,8 @@ function verPrenda(p) {
         r.replaceChildren(h('div', { class: 'carril', style: 'padding-inline:0' }, x.outfits.map(o => tarjeta(o, { alUsar: s.cerrar, alApartar: q => q.id === p.id ? s.cerrar() : combinar() }))), ...(x.falta.length ? [h('p', { class: 'alerta' }, textoFalta(x.falta))] : []));
         r.scrollIntoView({ behavior: 'smooth' });
       }, 'fuerte ancho'),
-      !p.archivada && boton(lava ? 'Ya está limpia' : 'Se está lavando', intentar(async () => { await (lava ? limpiar : lavar)([p]); s.cerrar(); avisar(lava ? 'Lista para usar otra vez.' : `Lavando. Vuelve el ${corta(descansaHasta(buscar(p.id), e.usos, hoy()))}.`); }), 'ancho'),
-      !p.archivada && !lava && boton(p.noDisponible === hoy() ? 'Ya está disponible' : 'Hoy no está disponible', intentar(async () => { const si = p.noDisponible === hoy(); await marcarDisponible(p, si); s.cerrar(); avisar(si ? 'La vuelvo a tomar en cuenta.' : 'Hoy no la sugiero. Mañana vuelve sola.'); }), 'ancho'),
+      !p.archivada && boton(hasta ? 'Ya está limpia' : 'Se está lavando', intentar(async () => { await (hasta ? limpiar : lavar)([p]); s.cerrar(); avisar(hasta ? 'Lista para usar otra vez.' : `Lavando. Vuelve el ${corta(descansaHasta(buscar(p.id), e.usos, hoy()))}.`); }), 'ancho'),
+      !p.archivada && boton(p.noDisponible === hoy() ? 'Ya está disponible' : 'Hoy no está disponible', intentar(async () => { const si = p.noDisponible === hoy(); await marcarDisponible(p, si); s.cerrar(); avisar(si ? 'La vuelvo a tomar en cuenta.' : 'Hoy no la sugiero. Mañana vuelve sola.'); }), 'ancho'),
       h('a', { class: 'boton ancho', href: busquedaPinterest(p, e.prendas), target: '_blank', rel: 'noopener noreferrer' }, 'Buscar ideas en Pinterest'),
       boton('Editar', () => { s.cerrar(); formPrenda(p); }, 'ancho'),
       boton(p.archivada ? 'Devolver al clóset' : 'Archivar: ya no la tengo', intentar(async () => { await db.poner('prendas', { ...p, archivada: !p.archivada }); s.cerrar(); await cambio(); avisar(p.archivada ? 'De vuelta en el clóset.' : 'Archivada. Su historial se conserva.'); }), 'ancho'),
