@@ -40,7 +40,14 @@ export const sumarDias = (f, n) => new Date((dias(f) + n) * 864e5).toISOString()
 
 // ---------- Descanso ----------
 
-// usos: [{ fecha, prendas: [id] }]
+// usos: [{ fecha, prendas: [id], outfits: [{ ocasion, prendas: [id] }] }]. prendas junta las de todos los outfits sin repetir:
+// de ahí sale una puesta por día. Los días anotados antes de separar outfits no traen esa lista y cuentan como uno solo.
+export const outfitsDe = uso => uso?.outfits ?? (uso ? [{ prendas: uso.prendas }] : []);
+export function registroDe(fecha, outfits) {
+  const con = outfits.filter(o => o.prendas.length);
+  return { fecha, prendas: [...new Set(con.flatMap(o => o.prendas))], outfits: con };
+}
+
 export function fechasDe(id, usos, hasta) {
   return usos.filter(u => u.fecha <= hasta && u.prendas.includes(id)).map(u => u.fecha).sort();
 }
@@ -282,7 +289,7 @@ export function accesorio(piezas, ref, ocasion) {
 }
 
 // Lo que va por debajo: camisetilla, correa y medias. Devuelve [{ que, color, hex, porque }].
-export function complementos(piezas) {
+export function complementos(piezas, ocasion) {
   const { abajo, pies } = piezas, arriba = piezas.arriba ?? piezas.capa, r = [];
   const pon = (que, c, porque) => r.push({ que, color: concordar(que, c), hex: COLORES.find(x => x.nombre === c).hex, porque });
   const L = p => lab(color(p))[0];
@@ -293,7 +300,7 @@ export function complementos(piezas) {
     else pon('Camisetilla', 'blanco', 'va con cualquier color medio');
   }
   const tonoCafe = pies && ['café', 'beige', 'mostaza'].includes(nombreColor(color(pies)));
-  if (abajo && ['jean', 'cargo', 'tela'].includes(abajo.tipo)) pon('Correa', tonoCafe ? 'café' : 'negro', tonoCafe || (pies && L(pies) < 35) ? 'del tono de los zapatos' : 'combina con todo');
+  if (ocasion !== 'deporte' && abajo && ['jean', 'cargo', 'tela'].includes(abajo.tipo)) pon('Correa', tonoCafe ? 'café' : 'negro', tonoCafe || (pies && L(pies) < 35) ? 'del tono de los zapatos' : 'combina con todo');
   if (pies && pies.tipo !== 'sandalias') {
     if (pies.tipo === 'tenis') L(pies) > 60 ? pon('Medias', 'blanco', 'se pierden con los tenis claros') : pon('Medias', 'negro', 'se pierden con los tenis oscuros');
     else { const c = abajo ? nombreColor(color(abajo)) : 'negro'; pon('Medias', ['azul marino', 'gris oscuro', 'café'].includes(c) ? c : 'negro', 'alargan la pierna si siguen el pantalón'); }
@@ -310,7 +317,7 @@ function terminar(piezas, { usos, hoy, refs = [], ocasion }) {
   }
   const colores = explicar(piezas), c = choques(piezas, refs);
   if (c.hay && !c.sinRef) colores.paleta += ', como en tu referencia';
-  return { piezas, avisos, ocasion, colores, complementos: complementos(piezas).filter(x => ocasion !== 'deporte' || x.que !== 'Correa'), accesorio: accesorio(piezas, valor > .75 ? ref : null, ocasion) };
+  return { piezas, avisos, ocasion, colores, complementos: complementos(piezas, ocasion), accesorio: accesorio(piezas, valor > .75 ? ref : null, ocasion) };
 }
 
 // Prendas válidas para un lugar. Si todas descansan, deja solo la que lleva más tiempo sin usarse.

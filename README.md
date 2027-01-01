@@ -17,7 +17,7 @@ Una app para el celular que arma outfits con tu propia ropa. Le tomas una foto a
 - **Apartar una prenda por hoy** si no está disponible: no se sugiere y al día siguiente vuelve sola.
 - **Llevar el lavado:** marcas lo que va a la lavadora y vuelve cuando esté limpio, o solo a los 7 días.
 - **Buscar en el clóset** y marcar tus favoritas.
-- **Ver en el calendario** qué te pusiste cada día y corregirlo.
+- **Ver en el calendario** qué te pusiste cada día y corregirlo. Si usas varios outfits el mismo día, guarda cada uno aparte, con su camisetilla, correa y medias.
 - **Retocar el recorte** con el dedo y tomar el color exacto con un gotero.
 
 No pide cuenta. Las fotos y el recorte se quedan en tu celular. Solo sale tu ubicación aproximada, si quieres el clima automático.

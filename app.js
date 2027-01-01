@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import {
   COLORES, LUGARES, NOMBRE_LUGAR, PATRONES, TIPOS, activas, alternativas, apartada, armar, busquedaPinterest, cambiar, claveDe, complementos, completaEl, descansaHasta,
-  describir, fechaLocal, fechasDe, lab, limpia, nombreColor, piezasDe, puestas, repartir, replicar, usosMax, usosSinLavar,
+  describir, fechaLocal, fechasDe, lab, limpia, nombreColor, outfitsDe, piezasDe, puestas, registroDe, repartir, replicar, usosMax, usosSinLavar,
 } from './reglas.js';
 
 const $ = s => document.querySelector(s);
@@ -127,13 +127,15 @@ async function cargar() {
 }
 async function cambio() { await cargar(); e.outfits = null; e.vistos.clear(); pintar(); }
 const buscar = id => e.prendas.find(p => p.id === id);
+const outfitsDia = f => outfitsDe(e.usos.find(u => u.fecha === f));
 const usoDe = f => e.usos.find(u => u.fecha === f)?.prendas.map(buscar).filter(Boolean) ?? [];
 const clima = () => e.clima ?? e.tiempo?.clase ?? 'templado';
 const ctx = () => ({ closet: e.prendas, usos: e.usos, hoy: hoy(), ocasion: e.ocasion, clima: clima(), refs: e.refs });
 // Prendas de un lugar que hoy no están disponibles o se están lavando: si faltan por eso, no es que no las tenga.
 const apartadas = l => activas(e.prendas).filter(p => apartada(p, hoy()) && (!l || TIPOS[p.tipo].lugar === l || (l === 'capa' && TIPOS[p.tipo].nivel > 0)));
 const textoFalta = falta => `Para ${e.ocasion} con este clima ${falta.some(l => apartadas(l).length) ? 'no tienes disponible' : 'te falta'}: ${lista(falta.map(l => NOMBRE_LUGAR[l]))}.`;
-const guardarDia = (fecha, ids) => ids.length ? db.poner('usos', { fecha, prendas: [...new Set(ids)] }) : db.borrar('usos', fecha);
+const guardarDia = (fecha, outfits) => { const r = registroDe(fecha, outfits); return r.prendas.length ? db.poner('usos', r) : db.borrar('usos', fecha); };
+const nombreOutfit = (o, i) => `Outfit ${i + 1}${o.ocasion ? ', ' + o.ocasion : ''}`;
 
 // La muestra de color dibuja las rayas o los cuadros con sus dos colores.
 function tela({ colores: [a, b], patron }) {
@@ -155,7 +157,13 @@ function mini(p, onclick, mas = {}) {
 
 const listaComplementos = cs => cs.length > 0 && h('ul', { class: 'complementos', 'aria-label': 'Complementos' }, cs.map(c => h('li', {}, h('i', { color: c.hex }), h('span', {}, h('b', {}, `${c.que} ${c.color}`), h('small', {}, mayus(c.porque) + '.')))));
 // Camisetilla, correa y medias para lo que ya se puso.
-const complementosDe = ps => listaComplementos(complementos(repartir(ps.filter(p => !p.pendiente))));
+const complementosDe = (ps, ocasion) => listaComplementos(complementos(repartir(ps.filter(p => !p.pendiente)), ocasion));
+// Los outfits de un día, cada uno con sus complementos y su botón para corregirlo.
+const verOutfits = (f, clase, corregir = i => editarOutfit(f, i)) => outfitsDia(f).map((o, i, todos) => {
+  const ps = o.prendas.map(buscar).filter(Boolean), nombre = nombreOutfit(o, i);
+  return h('section', { class: 'pila', 'aria-label': nombre }, todos.length > 1 && h('h3', {}, nombre), h('div', { class: clase }, ps.map(p => mini(p, () => verPrenda(p)))), complementosDe(ps, o.ocasion),
+    h('button', { type: 'button', class: 'enlace', 'aria-label': `Corregir ${nombre}`, onclick: () => corregir(i) }, 'Corregir'));
+});
 
 // armando: empieza vacía y cada lugar se toca para escoger la prenda.
 function tarjeta(o, { alCambiar, alUsar, alApartar, armando }) {
@@ -179,7 +187,7 @@ function tarjeta(o, { alCambiar, alUsar, alApartar, armando }) {
       ...(o.notas ?? []).map(notaRef),
       listaComplementos(o.complementos),
       h('p', { class: 'nota' }, 'Accesorio: ' + o.accesorio + '.'),
-      boton('Me lo pongo', intentar(async () => { if (await ponerse(piezas)) alUsar?.(); }), 'fuerte ancho'),
+      boton('Me lo pongo', intentar(async () => { if (await ponerse(piezas, o.ocasion)) alUsar?.(); }), 'fuerte ancho'),
       capa,
       !armando && h('button', { type: 'button', class: 'enlace', onclick: intentar(async () => {
         const p = await preguntar('¿Qué prenda no está disponible?', 'Hoy no la vuelvo a sugerir. Mañana la tomo en cuenta otra vez.', piezas.map(p => [mayus(describir(p)), p]));
@@ -225,16 +233,15 @@ function elegirPieza(o, lugar, listo, armando) {
     lugar === 'capa' && o.piezas.capa && boton('Quitar la capa', () => poner(undefined), 'ancho'));
 }
 
-async function ponerse(piezas) {
-  const f = hoy(), ya = usoDe(f), nuevas = piezas.map(p => p.id);
-  const otras = ya.filter(p => !nuevas.includes(p.id));
-  let ids = nuevas;
-  if (otras.length) {
-    const r = await preguntar('Hoy ya tienes algo marcado', `Marcaste ${lista(otras.map(p => p.pendiente ? 'una prenda pendiente' : describir(p)))}. ¿Qué hacemos?`, [['Cambiarlo por este outfit', 'cambiar', 'fuerte'], ['Sumar este outfit', 'sumar']]);
-    if (!r) return false;
-    if (r === 'sumar') ids = [...ya.map(p => p.id), ...nuevas];
+async function ponerse(piezas, ocasion) {
+  const f = hoy(), ya = outfitsDia(f), nuevo = { ocasion, prendas: piezas.map(p => p.id) };
+  let i = 0; // en qué lugar del día queda; si el único anotado cabe entero en este, lo completa sin preguntar
+  if (ya.length > 1 || ya[0]?.prendas.some(id => !nuevo.prendas.includes(id))) {
+    i = await preguntar('Hoy ya tienes algo marcado', `Marcaste ${lista(usoDe(f).map(p => p.pendiente ? 'una prenda pendiente' : describir(p)))}. ¿Qué hacemos?`,
+      [...ya.map((o, j) => [ya.length > 1 ? `Cambiar el ${nombreOutfit(o, j).toLowerCase()}` : 'Cambiarlo por este outfit', j]), [`Sumarlo como outfit ${ya.length + 1}`, ya.length, 'fuerte']]);
+    if (i === null) return false;
   }
-  await guardarDia(f, ids);
+  await guardarDia(f, Object.assign([...ya], { [i]: nuevo }));
   e.masIdeas = false;
   await cambio(); scrollTo(0, 0); avisar('Anotado en el calendario de hoy.', 'brillo');
   return true;
@@ -302,15 +309,15 @@ const vistas = {
     if (!e.outfits) generar();
     const usado = usoDe(hoy()), t = e.tiempo;
     const titulo = () => cabeza(mayus(fechaBonita(hoy(), { weekday: 'long' })), fechaBonita(hoy(), { day: 'numeric', month: 'long' }) + (t ? `, sensación de ${t.min}° a ${t.max}°${t.lluvia >= 50 ? ` y ${t.lluvia} % de probabilidad de lluvia` : ''}` : ''));
-    const vestido = !e.masIdeas && ['arriba', 'abajo', 'pies'].every(l => usado.some(p => TIPOS[p.tipo]?.lugar === l));
-    if (vestido) return [titulo(), h('div', { class: 'bloque pila' }, dice('Así se sale a la calle. ¡Naturalmente!', 'feliz'), h('h2', {}, 'Hoy llevas'), h('div', { class: 'rejilla' }, usado.map(p => mini(p, () => verPrenda(p)))), complementosDe(usado), boton('Corregir', () => editarDia(hoy()), 'ancho'), boton('Ver otras ideas para hoy', () => { e.masIdeas = true; pintar(); }, 'ancho'))];
+    const vestido = !e.masIdeas && outfitsDia(hoy()).some(o => ['arriba', 'abajo', 'pies'].every(l => o.prendas.some(id => TIPOS[buscar(id)?.tipo]?.lugar === l)));
+    if (vestido) return [titulo(), h('div', { class: 'bloque pila' }, dice('Así se sale a la calle. ¡Naturalmente!', 'feliz'), h('h2', {}, 'Hoy llevas'), verOutfits(hoy(), 'rejilla'), boton('Ver otras ideas para hoy', () => { e.masIdeas = true; pintar(); }, 'ancho'))];
     const otra = fn => v => { fn(v); e.outfits = null; e.vistos.clear(); pintar(); };
     const hay = activas(e.prendas).length;
     return [
       titulo(),
       h('div', { class: 'bloque pila' },
         !hay ? dice('Toda belleza empieza por algo. Muéstrame tu primera prenda.') : e.falta.length ? dice('Todavía no me alcanza para un look completo, pero vamos bien.', 'piensa') : dice(FRASES[frase % FRASES.length], POSES[frase % 3]),
-        usado.length > 0 && h('div', { class: 'pila' }, h('h3', {}, 'Hoy llevas'), h('div', { class: 'minis' }, usado.map(p => mini(p, () => verPrenda(p)))), complementosDe(usado), h('button', { type: 'button', class: 'enlace', onclick: () => editarDia(hoy()) }, 'Corregir')),
+        usado.length > 0 && h('div', { class: 'pila' }, h('h2', {}, 'Hoy llevas'), verOutfits(hoy(), 'minis')),
         h('div', { class: 'controles' }, chips('', OCASIONES, e.ocasion, otra(v => e.ocasion = v)), chips('', CLIMAS, clima(), otra(v => e.clima = v))),
         !t && h('button', { type: 'button', class: 'enlace', onclick: intentar(pedirUbicacion) }, 'Usar el clima de donde estoy'),
         hay > 0 && e.falta.length > 0 && h('p', { class: 'alerta' }, textoFalta(e.falta)),
@@ -373,7 +380,7 @@ const vistas = {
           Array.from({ length: n }, (_, i) => {
             const f = `${e.mes}-${String(i + 1).padStart(2, '0')}`, ps = usoDe(f);
             const p = ps.find(x => TIPOS[x.tipo]?.lugar === 'arriba') ?? ps[0];
-            return h('button', { type: 'button', class: `dia ${ps.length ? 'usado' : ''} ${f === hoy() ? 'hoy' : ''}`, disabled: f > hoy(), 'aria-label': `${fechaBonita(f)}${ps.length ? ': ' + ps.map(x => x.pendiente ? 'prenda pendiente' : describir(x)).join(', ') : ', sin anotar'}`, onclick: () => editarDia(f) },
+            return h('button', { type: 'button', class: `dia ${ps.length ? 'usado' : ''} ${f === hoy() ? 'hoy' : ''}`, disabled: f > hoy(), 'aria-label': `${fechaBonita(f)}${ps.length ? ': ' + ps.map(x => x.pendiente ? 'prenda pendiente' : describir(x)).join(', ') : ', sin anotar'}`, onclick: () => verDia(f) },
               h('em', {}, String(i + 1)), p && h('img', { src: url(p.foto), alt: '' }));
           })),
         h('p', { class: 'nota' }, 'Toca un día para ver o corregir lo que te pusiste.')),
@@ -552,7 +559,7 @@ async function formPrenda(prenda, archivo) {
     if (p.tipo && TIPOS[p.tipo].lugar === 'pies') delete p.corte;
     if (!pendiente) delete p.sugeridos;
     await db.poner('prendas', p);
-    if (nueva && casilla.checked) await guardarDia(hoy(), [...usoDe(hoy()).map(x => x.id), p.id]);
+    if (nueva && casilla.checked) { const ya = outfitsDia(hoy()), ultimo = ya.at(-1) ?? { ocasion: e.ocasion, prendas: [] }; await guardarDia(hoy(), [...ya.slice(0, -1), { ...ultimo, prendas: [...new Set([...ultimo.prendas, p.id])] }]); }
     s.cerrar(); await cambio(); avisar(pendiente ? 'Guardada como pendiente. Complétala en Clóset.' : 'Prenda guardada.');
   });
   const listo = boton('Guardar prenda', guardar(false), 'fuerte ancho');
@@ -742,12 +749,21 @@ function verPrenda(p) {
       botonBorrar(p, s.cerrar)));
 }
 
-function editarDia(f) {
-  const s = hoja(mayus(fechaBonita(f)));
-  const ids = new Set(usoDe(f).map(p => p.id));
+function verDia(f) {
+  const n = outfitsDia(f).length;
+  if (!n) return editarOutfit(f, 0);
+  const s = hoja(mayus(fechaBonita(f))), editar = i => { s.cerrar(); editarOutfit(f, i); };
+  s.poner(verOutfits(f, 'rejilla', editar), boton('Agregar otro outfit', () => editar(n), 'ancho'));
+}
+
+function editarOutfit(f, i) {
+  const todos = outfitsDia(f), o = { ocasion: f === hoy() ? e.ocasion : undefined, prendas: [], ...todos[i] };
+  const s = hoja(todos.length > 1 || i ? `Outfit ${i + 1}` : mayus(fechaBonita(f)));
+  const ids = new Set(o.prendas.filter(buscar));
   const ps = e.prendas.filter(p => !p.archivada || ids.has(p.id)).sort((a, b) => ids.has(b.id) - ids.has(a.id));
-  s.poner(h('p', {}, ps.length ? 'Marca lo que te pusiste.' : 'Primero registra alguna prenda.'),
-    ps.length && boton('Guardar el día', intentar(async () => { await guardarDia(f, [...ids]); s.cerrar(); await cambio(); avisar('Día guardado.'); }), 'fuerte ancho'),
+  s.poner(h('p', {}, ps.length ? (todos[i] ? 'Marca lo que te pusiste. Si lo dejas vacío, se borra.' : 'Marca lo que te pusiste.') : 'Primero registra alguna prenda.'),
+    ps.length && chips('Ocasión', OCASIONES, o.ocasion, v => o.ocasion = v),
+    ps.length && boton('Guardar', intentar(async () => { await guardarDia(f, Object.assign([...todos], { [i]: { ...o, prendas: [...ids] } })); s.cerrar(); await cambio(); avisar('Día guardado.'); }), 'fuerte ancho'),
     h('div', { class: 'rejilla' }, ps.map(p => mini(p, ev => { const b = ev.currentTarget; ids.has(p.id) ? ids.delete(p.id) : ids.add(p.id); b.setAttribute('aria-pressed', String(ids.has(p.id))); }, { 'aria-pressed': String(ids.has(p.id)) }))));
 }
 
@@ -930,7 +946,7 @@ const importar = intentar(async archivo => {
   const hex = c => Array.isArray(c) && c.every(x => /^#[0-9a-f]{6}$/i.test(x)), fotoOk = f => typeof f === 'string' && /^data:image\/(webp|png|jpeg);base64,/.test(f);
   const prendaOk = p => typeof p.id === 'string' && fotoOk(p.foto) && hex(p.colores) && [p.lavando, p.lavada].every(f => !f || /^\d{4}-\d\d-\d\d$/.test(f)) && (p.pendiente || (Object.hasOwn(TIPOS, p.tipo) && p.colores.length));
   const refOk = r => typeof r.id === 'string' && fotoOk(r.foto) && Array.isArray(r.piezas) && r.piezas.every(p => Object.hasOwn(TIPOS, p.tipo) && hex(p.colores) && p.colores.length);
-  const usoOk = u => /^\d{4}-\d\d-\d\d$/.test(u.fecha) && Array.isArray(u.prendas);
+  const usoOk = u => /^\d{4}-\d\d-\d\d$/.test(u.fecha) && Array.isArray(u.prendas) && (u.outfits === undefined || (Array.isArray(u.outfits) && u.outfits.every(o => Array.isArray(o?.prendas))));
   if (d?.app !== 'closet' || !d.prendas?.every?.(prendaOk) || !d.refs?.every?.(refOk) || !d.usos?.every?.(usoOk)) throw new Error('ese archivo no es una copia válida de Clóset. No se cambió nada.');
   if (e.prendas.length && !await preguntar('Recuperar la copia', `Trae ${d.prendas.length} prendas y ${d.usos.length} días. Lo que coincida con lo que ya tienes se reemplaza; lo demás se conserva.`, [['Recuperar', true, 'fuerte']])) return;
   const conBlob = xs => Promise.all(xs.map(async x => ({ ...x, foto: await (await fetch(x.foto)).blob() })));

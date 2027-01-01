@@ -1,7 +1,7 @@
 // Correr con: node --test app/reglas.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TIPOS, alternativas, armar, armonia, cambiar, claveDe, complementos, completaEl, descansaHasta, describir, explicar, fechaLocal, limpia as marcarLimpia, nombreColor, paleta, puestas, replicar, sumarDias, usosSinLavar } from './reglas.js';
+import { TIPOS, alternativas, armar, armonia, cambiar, claveDe, complementos, completaEl, descansaHasta, describir, explicar, fechaLocal, limpia as marcarLimpia, nombreColor, outfitsDe, paleta, puestas, registroDe, replicar, sumarDias, usosSinLavar } from './reglas.js';
 
 const P = (id, tipo, hex, extra = {}) => ({ id, tipo, colores: [hex], corte: 'normal', estampado: false, ocasion: 'casual', clima: 'cualquiera', ...extra });
 const usosDe = (id, ...fechas) => fechas.map(fecha => ({ fecha, prendas: [id] }));
@@ -119,6 +119,17 @@ test('combinar con esta: siempre la incluye y avisa si descansa', () => {
   const r = armar({ ...base, closet, fija: closet[1], usos: usosDe('negra', '2026-12-24') });
   assert.equal(r.outfits.length, 3);
   assert.ok(r.outfits.every(o => o.piezas.arriba.id === 'negra' && o.avisos[0].id === 'negra'));
+});
+
+test('varios outfits el mismo día: separados, y una sola puesta por día', () => {
+  const dia = registroDe(hoy, [{ ocasion: 'casual', prendas: ['blanca', 'jgris'] }, { prendas: [] }, { ocasion: 'deporte', prendas: ['barca', 'jgris'] }]);
+  assert.deepEqual(dia.prendas, ['blanca', 'jgris', 'barca']);
+  assert.deepEqual(outfitsDe(dia).map(o => o.ocasion), ['casual', 'deporte'], 'el que queda vacío se borra');
+  assert.equal(puestas(closet.find(p => p.id === 'jgris'), [dia], hoy), 1);
+  assert.deepEqual(outfitsDe({ fecha: hoy, prendas: ['blanca'] }), [{ prendas: ['blanca'] }], 'día anotado antes');
+  assert.deepEqual(outfitsDe(undefined), []);
+  const con = ocasion => complementos({ abajo: P('', 'jean', '#4a4a4a') }, ocasion).some(c => c.que === 'Correa');
+  assert.ok(con('casual') && !con('deporte'));
 });
 
 test('creador: se arma pieza por pieza desde cualquier lugar', () => {

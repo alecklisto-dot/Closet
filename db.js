@@ -29,7 +29,8 @@ export const borrarPrenda = (id, usos) => tx(['prendas', 'usos'], 'readwrite', t
   t.objectStore('prendas').delete(id);
   for (const u of usos.filter(u => u.prendas.includes(id))) {
     const prendas = u.prendas.filter(x => x !== id);
-    prendas.length ? t.objectStore('usos').put({ ...u, prendas }) : t.objectStore('usos').delete(u.fecha);
+    const outfits = u.outfits?.map(o => ({ ...o, prendas: o.prendas.filter(x => x !== id) })).filter(o => o.prendas.length);
+    prendas.length ? t.objectStore('usos').put({ ...u, prendas, outfits }) : t.objectStore('usos').delete(u.fecha);
   }
 });
 // Guarda todo o nada, para que un respaldo a medias no deje el clóset roto.
