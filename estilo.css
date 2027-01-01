@@ -100,6 +100,9 @@ button:active:not(:disabled), .boton:active { transform: scale(.97); }
 .mesa.con-capa .capa { left: 2%; top: 3%; width: 54%; height: 40%; z-index: 1; }
 .mesa.con-capa .arriba { left: 48%; top: 6%; width: 48%; height: 34%; }
 .vacia { border: 2px dashed var(--suave); border-radius: 4px; padding: 8px; font-size: var(--t1); text-align: center; color: var(--tinta); }
+/* Al armar un outfit, los lugares vacíos no se montan unos sobre otros. */
+.mesa button.vacia.abajo { top: 45%; height: 42%; }
+.mesa button.vacia.pies { width: 24%; }
 
 /* Muestras de tela con borde dentado, como las de las tiendas */
 .muestras { position: relative; z-index: 3; display: flex; margin: -64px 8px 0; padding: 12px; border-radius: 16px; }

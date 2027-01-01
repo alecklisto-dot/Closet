@@ -12,6 +12,7 @@ Una app para el celular que arma outfits con tu propia ropa. Le tomas una foto a
 - **Saber por qué combinan los colores** de cada outfit, y si alguna mezcla es arriesgada.
 - **Replicar un look de Pinterest:** compartes la imagen, marcas cada prenda y la app busca lo más parecido en tu clóset, aunque esté en lavado. Te puede avisar cuando ya se pueda completar.
 - **Combinar una prenda** que ya elegiste.
+- **Armar tu propio outfit** pieza por pieza, empezando por la que quieras: la app pone primero lo que mejor combina.
 - **No repetir:** las camisetas descansan una semana y los pantalones, después de tres usos. Puedes cambiarlo en cada prenda.
 - **Apartar una prenda por hoy** si no está disponible: no se sugiere y al día siguiente vuelve sola.
 - **Llevar el lavado:** marcas lo que va a la lavadora y vuelve cuando esté limpio, o solo a los 7 días.

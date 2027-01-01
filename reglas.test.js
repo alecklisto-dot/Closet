@@ -101,10 +101,38 @@ test('con frío agrega capa sobre la camiseta', () => {
   assert.ok(r.outfits.every(o => o.piezas.capa !== o.piezas.arriba));
 });
 
+test('camisa abierta sobre camiseta: solo casual y templado', () => {
+  const abierta = o => o.piezas.capa?.tipo === 'camisa' && o.piezas.arriba.tipo === 'camiseta';
+  const todos = armar({ ...base, closet, n: 200 }).outfits;
+  assert.ok(todos.some(abierta));
+  assert.ok(todos.some(o => o.piezas.arriba.id === 'rayas' && !o.piezas.capa), 'la camisa cerrada sigue saliendo');
+  assert.equal(new Set(todos.map(claveDe)).size, todos.length);
+  for (const fija of [closet[0], closet[3]]) {
+    const r = armar({ ...base, closet, fija, n: 50 }).outfits;
+    assert.ok(r.some(abierta) && r.every(o => Object.values(o.piezas).includes(fija)));
+  }
+  assert.ok(!armar({ ...base, closet, clima: 'calor', n: 200 }).outfits.some(abierta));
+  assert.ok(!armar({ ...base, closet, usos: usosDe('rayas', '2026-12-24'), n: 200 }).outfits.some(abierta), 'no usa una camisa en lavado');
+});
+
 test('combinar con esta: siempre la incluye y avisa si descansa', () => {
   const r = armar({ ...base, closet, fija: closet[1], usos: usosDe('negra', '2026-12-24') });
   assert.equal(r.outfits.length, 3);
   assert.ok(r.outfits.every(o => o.piezas.arriba.id === 'negra' && o.avisos[0].id === 'negra'));
+});
+
+test('creador: se arma pieza por pieza desde cualquier lugar', () => {
+  const rojo = P('rojo', 'tela', '#c4202b'), verde = P('verde', 'camiseta', '#347c47');
+  const ctx = { ...base, closet: [...closet, rojo, verde].map(p => p.id === 'negra' ? { ...p, lavando: hoy } : p), todas: true };
+  let o = { piezas: {} };
+  assert.equal(alternativas(o, 'pies', ctx).length, 2);
+  o = cambiar(o, 'abajo', rojo, ctx);
+  const arriba = alternativas(o, 'arriba', ctx);
+  assert.ok(arriba.find(a => a.prenda.id === 'verde').choca && !arriba.find(a => a.prenda.id === 'blanca').choca);
+  assert.equal(arriba.at(-1).prenda.id, 'negra', 'en lavado: de última y con fecha');
+  assert.ok(arriba.at(-1).hasta);
+  o = cambiar(cambiar(o, 'arriba', closet[0], ctx), 'capa', closet[3], ctx);
+  assert.ok(!alternativas(o, 'arriba', ctx).some(a => ['hoodie', 'camisa'].includes(a.prenda.tipo)), 'nada que no quepa debajo de la capa');
 });
 
 test('cambiar una pieza deja las demás igual', () => {

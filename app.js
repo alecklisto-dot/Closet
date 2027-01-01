@@ -157,16 +157,21 @@ const listaComplementos = cs => cs.length > 0 && h('ul', { class: 'complementos'
 // Camisetilla, correa y medias para lo que ya se puso.
 const complementosDe = ps => listaComplementos(complementos(repartir(ps.filter(p => !p.pendiente))));
 
-function tarjeta(o, { alCambiar, alUsar, alApartar }) {
+// armando: empieza vacía y cada lugar se toca para escoger la prenda.
+function tarjeta(o, { alCambiar, alUsar, alApartar, armando }) {
   const t = h('article', { class: 'outfit' });
+  const elegir = l => elegirPieza(o, l, n => { o = n; alCambiar?.(n); pintarT(); t.querySelector('.pieza.' + l)?.focus(); }, armando);
   const pintarT = () => {
     const mesa = h('div', { class: 'mesa' + (o.piezas.capa ? ' con-capa' : '') });
     for (const l of LUGARES) {
       const p = o.piezas[l];
-      if (p) mesa.append(h('button', { type: 'button', class: 'pieza ' + l, 'aria-label': `Cambiar ${describir(p)}`, onclick: () => elegirPieza(o, l, n => { o = n; alCambiar?.(n); pintarT(); }) }, h('img', { src: url(p.foto), alt: describir(p) })));
+      if (p) mesa.append(h('button', { type: 'button', class: 'pieza ' + l, 'aria-label': `Cambiar ${describir(p)}`, onclick: () => elegir(l) }, h('img', { src: url(p.foto), alt: describir(p) })));
+      else if (l !== 'capa' && armando) mesa.append(h('button', { type: 'button', class: 'pieza vacia ' + l, onclick: () => elegir(l) }, 'Elegir ' + NOMBRE_LUGAR[l]));
       else if (l !== 'capa') mesa.append(h('div', { class: 'pieza vacia ' + l }, 'Falta: ' + NOMBRE_LUGAR[l]));
     }
-    const piezas = piezasDe(o);
+    const piezas = piezasDe(o), falta = armando ? LUGARES.filter(l => l !== 'capa' && !o.piezas[l]) : [];
+    const capa = o.piezas.arriba && !o.piezas.capa && h('button', { type: 'button', class: 'enlace', onclick: () => elegir('capa') }, 'Agregar una capa encima');
+    if (falta.length) return t.replaceChildren(...[mesa, h('p', { role: 'status' }, piezas.length ? `Falta elegir: ${lista(falta.map(l => NOMBRE_LUGAR[l]))}.` : 'Empieza por la prenda que quieras.'), capa].filter(Boolean));
     t.replaceChildren(...[mesa,
       h('div', { class: 'muestras' }, piezas.map(p => h('div', { class: 'muestra' }, h('i', { color: tela(p) }), mayus(describir(p))))),
       o.colores && h('details', { class: 'porque' }, h('summary', {}, o.colores.paleta), o.colores.razones.map(x => h('p', {}, mayus(x)))),
@@ -175,8 +180,8 @@ function tarjeta(o, { alCambiar, alUsar, alApartar }) {
       listaComplementos(o.complementos),
       h('p', { class: 'nota' }, 'Accesorio: ' + o.accesorio + '.'),
       boton('Me lo pongo', intentar(async () => { if (await ponerse(piezas)) alUsar?.(); }), 'fuerte ancho'),
-      o.piezas.arriba && !o.piezas.capa && h('button', { type: 'button', class: 'enlace', onclick: () => elegirPieza(o, 'capa', n => { o = n; alCambiar?.(n); pintarT(); }) }, 'Agregar una capa encima'),
-      h('button', { type: 'button', class: 'enlace', onclick: intentar(async () => {
+      capa,
+      !armando && h('button', { type: 'button', class: 'enlace', onclick: intentar(async () => {
         const p = await preguntar('¿Qué prenda no está disponible?', 'Hoy no la vuelvo a sugerir. Mañana la tomo en cuenta otra vez.', piezas.map(p => [mayus(describir(p)), p]));
         if (!p) return;
         await apartarHoy(p); alApartar?.(p); avisar(`Hoy no sugiero tu ${describir(p)}.`);
@@ -202,13 +207,21 @@ function notaRef(n) {
   return h('p', {}, texto);
 }
 
-function elegirPieza(o, lugar, listo) {
-  const s = hoja(lugar === 'capa' ? 'Capa encima' : 'Cambiar ' + NOMBRE_LUGAR[lugar]);
-  const alt = alternativas(o, lugar, o.notas ? { ...ctx(), ocasion: null, clima: null, todas: true } : { ...ctx(), ocasion: o.ocasion });
-  const poner = p => { listo({ ...cambiar(o, lugar, p, { ...ctx(), ocasion: o.ocasion }), notas: o.notas?.filter(n => n.lugar !== lugar) }); s.cerrar(); };
+function crearOutfit() {
+  const s = hoja('Armar un outfit');
+  s.poner(tarjeta({ piezas: {}, avisos: [], ocasion: e.ocasion }, { armando: true, alUsar: s.cerrar }));
+}
+
+function elegirPieza(o, lugar, listo, armando) {
+  const s = hoja(lugar === 'capa' ? 'Capa encima' : (o.piezas[lugar] ? 'Cambiar ' : 'Elegir ') + NOMBRE_LUGAR[lugar]);
+  const alt = alternativas(o, lugar, o.notas ? { ...ctx(), ocasion: null, clima: null, todas: true } : { ...ctx(), ocasion: o.ocasion, ...(armando && { todas: true, closet: e.prendas.filter(p => p.noDisponible !== hoy()) }) });
+  const mejores = armando && piezasDe(o).some(p => p !== o.piezas[lugar]) ? alt.filter(a => !a.hasta && !a.choca).slice(0, 3) : [], resto = alt.filter(a => !mejores.includes(a));
+  const rejilla = as => h('div', { class: 'rejilla' }, as.map(a => mini(a.prenda, () => poner(a.prenda))));
+  const poner = p => { s.cerrar(); listo({ ...cambiar(o, lugar, p, { ...ctx(), ocasion: o.ocasion }), notas: o.notas?.filter(n => n.lugar !== lugar) }); };
   s.poner(
     alt.length ? h('p', { class: 'nota' }, 'Primero las que mejor combinan. Las que tienen fecha todavía no están disponibles.') : h('p', {}, lugar === 'capa' ? 'No tienes otra prenda disponible que vaya encima de esta.' : 'No tienes otra disponible que sirva para este clima y ocasión.'),
-    h('div', { class: 'rejilla' }, alt.map(a => mini(a.prenda, () => poner(a.prenda)))),
+    mejores.length > 0 && [h('h3', {}, 'Las que mejor combinan'), rejilla(mejores), resto.length > 0 && h('h3', {}, 'Las demás')],
+    resto.length > 0 && rejilla(resto),
     lugar === 'capa' && o.piezas.capa && boton('Quitar la capa', () => poner(undefined), 'ancho'));
 }
 
@@ -306,7 +319,7 @@ const vistas = {
         clima() === 'frio' && e.outfits.some(o => o.piezas.arriba && TIPOS[o.piezas.arriba.tipo].nivel < 2 && !o.piezas.capa) && h('p', { class: 'alerta' }, `Hace frío y no tienes nada abrigado${apartadas('capa').length ? ' disponible' : ''} para ponerte encima.`)),
       e.outfits.length > 0 && h('div', { class: 'pila', style: 'margin-top:16px' },
         h('div', { class: 'carril', tabindex: '0', role: 'region', 'aria-label': 'Outfits sugeridos' }, e.outfits.map((o, i) => tarjeta(o, { alCambiar: n => { e.outfits[i] = n; alumbrar(piezasDe(n)); } }))),
-        h('div', { class: 'bloque' }, boton('Ver otros 3', verOtros, 'ancho'))),
+        h('div', { class: 'bloque pila' }, boton('Ver otros 3', verOtros, 'ancho'), boton('Armar uno yo', crearOutfit, 'ancho'))),
     ];
   },
 

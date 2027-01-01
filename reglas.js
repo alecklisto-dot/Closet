@@ -261,7 +261,7 @@ function puntajeColor(piezas) {
     if (a && b) { s += w * armonia(a, b); t += w; }
   }
   // La ropa de deporte abajo no va con camisa ni zapatos de vestir, aunque el color cuadre.
-  const deporte = ['pantaloneta', 'sudadera'].includes(piezas.abajo?.tipo) && (piezas.arriba?.tipo === 'camisa' || ['formales', 'botas'].includes(piezas.pies?.tipo));
+  const deporte = ['pantaloneta', 'sudadera'].includes(piezas.abajo?.tipo) && ([piezas.arriba?.tipo, piezas.capa?.tipo].includes('camisa') || ['formales', 'botas'].includes(piezas.pies?.tipo));
   return (t ? s / t : .5) - (deporte ? .25 : 0);
 }
 
@@ -351,6 +351,17 @@ export function armar({ closet, usos, hoy, ocasion, clima, refs = [], fija = nul
   // Comparar con cada referencia cuesta más: solo sobre los mejores por color y parecido prenda a prenda.
   todos = todos.sort((a, b) => b.previo - a.previo).slice(0, 600);
 
+  // Camisa abierta sobre camiseta: otra opción más. El +.05, con el descuento al elegir, deja cerca de una por tanda.
+  if (clima === 'templado' && ocasion === 'casual' && lugarFija !== 'capa') {
+    const libres = tipo => aptas.filter(p => p.tipo === tipo && !descansaHasta(p, usos, hoy));
+    const camisas = libres('camisa'), camisetas = fija?.tipo === 'camisa' ? libres('camiseta') : [];
+    todos.push(...todos.flatMap(({ piezas, v }) => {
+      const pares = piezas.arriba?.tipo === 'camiseta' ? camisas.map(capa => ({ capa, ...piezas })) : piezas.arriba?.tipo === 'camisa' ? camisetas.map(arriba => ({ ...piezas, capa: piezas.arriba, arriba })) : [];
+      const m = pares.map(x => ({ piezas: x, c: puntajeColor(x) })).sort((a, b) => b.c - a.c)[0];
+      return m ? [{ piezas: m.piezas, v: v - puntajeColor(piezas) + m.c + .05 }] : [];
+    }));
+  }
+
   const capas = lugarFija === 'capa' ? [fija] : clima === 'frio' ? aptas.filter(p => TIPOS[p.tipo].nivel >= 2) : [];
   for (const t of todos) {
     const base = t.piezas.arriba;
@@ -366,7 +377,7 @@ export function armar({ closet, usos, hoy, ocasion, clima, refs = [], fija = nul
 
   const elegidos = [];
   while (elegidos.length < n && todos.length) {
-    const nota = t => t.v - elegidos.reduce((s, e) => s + (e.piezas.arriba === t.piezas.arriba ? .25 : 0) + (e.piezas.abajo === t.piezas.abajo ? .15 : 0) + (e.piezas.pies === t.piezas.pies ? .05 : 0), 0);
+    const nota = t => t.v - elegidos.reduce((s, e) => s + (e.piezas.arriba === t.piezas.arriba ? .25 : 0) + (e.piezas.abajo === t.piezas.abajo ? .15 : 0) + (e.piezas.pies === t.piezas.pies ? .05 : 0) + (e.piezas.capa?.tipo === 'camisa' && t.piezas.capa?.tipo === 'camisa' ? .2 : 0), 0);
     const mejor = todos.reduce((m, t) => nota(t) > nota(m) ? t : m);
     elegidos.push(mejor);
     todos.splice(todos.indexOf(mejor), 1);
@@ -376,13 +387,13 @@ export function armar({ closet, usos, hoy, ocasion, clima, refs = [], fija = nul
 
 // Prendas para poner en un lugar del outfit, de mejor a peor, dejando el resto igual.
 // todas: incluye lo que se está lavando y lo apartado por hoy, para replicar referencias.
-export function alternativas(outfit, lugar, { closet, usos, hoy, ocasion, clima, todas }) {
-  const base = outfit.piezas.arriba;
+export function alternativas(outfit, lugar, { closet, usos, hoy, ocasion, clima, todas, refs = [] }) {
+  const base = outfit.piezas.arriba, { capa } = outfit.piezas;
   return (todas ? activas(closet) : sugeribles(closet, hoy))
-    .filter(p => lugar === 'capa' ? base && puedeSerCapa(p, base) : TIPOS[p.tipo].lugar === lugar)
+    .filter(p => lugar === 'capa' ? base && puedeSerCapa(p, base) : TIPOS[p.tipo].lugar === lugar && (lugar !== 'arriba' || !capa || puedeSerCapa(capa, p)))
     .filter(p => !piezasDe(outfit).some(x => x.id === p.id))
     .filter(p => (!ocasion || sirveOcasion(p, ocasion)) && (!clima || sirveClima(p, clima)))
-    .map(p => ({ prenda: p, hasta: ocupadaHasta(p, usos, hoy), v: puntajeColor({ ...outfit.piezas, [lugar]: p }) + gusto([p], ocasion) }))
+    .map(p => ({ prenda: p, hasta: ocupadaHasta(p, usos, hoy), choca: choques({ ...outfit.piezas, [lugar]: p }, refs).sinRef, v: puntajeColor({ ...outfit.piezas, [lugar]: p }) + gusto([p], ocasion) }))
     .sort((a, b) => !!a.hasta - !!b.hasta || b.v - a.v);
 }
 export const cambiar = (outfit, lugar, prenda, ctx) => terminar({ ...outfit.piezas, [lugar]: prenda }, ctx);
