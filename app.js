@@ -127,7 +127,7 @@ async function cargar() {
 }
 async function cambio() { await cargar(); e.outfits = null; e.vistos.clear(); pintar(); }
 const buscar = id => e.prendas.find(p => p.id === id);
-const outfitsDia = f => outfitsDe(e.usos.find(u => u.fecha === f));
+const outfitsDia = f => outfitsDe(e.usos.find(u => u.fecha === f), e.prendas);
 const usoDe = f => e.usos.find(u => u.fecha === f)?.prendas.map(buscar).filter(Boolean) ?? [];
 const clima = () => e.clima ?? e.tiempo?.clase ?? 'templado';
 const ctx = () => ({ closet: e.prendas, usos: e.usos, hoy: hoy(), ocasion: e.ocasion, clima: clima(), refs: e.refs });

@@ -124,12 +124,18 @@ test('combinar con esta: siempre la incluye y avisa si descansa', () => {
 test('varios outfits el mismo día: separados, y una sola puesta por día', () => {
   const dia = registroDe(hoy, [{ ocasion: 'casual', prendas: ['blanca', 'jgris'] }, { prendas: [] }, { ocasion: 'deporte', prendas: ['barca', 'jgris'] }]);
   assert.deepEqual(dia.prendas, ['blanca', 'jgris', 'barca']);
-  assert.deepEqual(outfitsDe(dia).map(o => o.ocasion), ['casual', 'deporte'], 'el que queda vacío se borra');
+  assert.deepEqual(outfitsDe(dia, closet).map(o => o.ocasion), ['casual', 'deporte'], 'el que queda vacío se borra');
   assert.equal(puestas(closet.find(p => p.id === 'jgris'), [dia], hoy), 1);
-  assert.deepEqual(outfitsDe({ fecha: hoy, prendas: ['blanca'] }), [{ prendas: ['blanca'] }], 'día anotado antes');
-  assert.deepEqual(outfitsDe(undefined), []);
+  assert.deepEqual(outfitsDe({ fecha: hoy, prendas: ['blanca'] }, closet), [{ prendas: ['blanca'] }], 'día anotado antes');
+  assert.deepEqual(outfitsDe(undefined, closet), []);
   const con = ocasion => complementos({ abajo: P('', 'jean', '#4a4a4a') }, ocasion).some(c => c.que === 'Correa');
   assert.ok(con('casual') && !con('deporte'));
+});
+
+test('día viejo con dos outfits juntos: se separa solo si ambos salen completos', () => {
+  const de = (...prendas) => outfitsDe({ fecha: hoy, prendas }, closet).map(o => o.prendas);
+  assert.deepEqual(de('negra', 'jclaro', 'tnegros', 'rayas', 'blanca', 'jgris', 'tblancos'), [['negra', 'jclaro', 'tnegros'], ['rayas', 'blanca', 'jgris', 'tblancos']]);
+  for (const junto of [['rayas', 'blanca', 'jgris', 'tblancos'], ['negra', 'jclaro', 'tnegros', 'hverde'], ['negra', 'jclaro', 'tnegros', 'blanca', 'jgris'], ['negra', 'borrada', 'tnegros']]) assert.deepEqual(de(...junto), [junto]);
 });
 
 test('creador: se arma pieza por pieza desde cualquier lugar', () => {

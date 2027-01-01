@@ -41,8 +41,24 @@ export const sumarDias = (f, n) => new Date((dias(f) + n) * 864e5).toISOString()
 // ---------- Descanso ----------
 
 // usos: [{ fecha, prendas: [id], outfits: [{ ocasion, prendas: [id] }] }]. prendas junta las de todos los outfits sin repetir:
-// de ahí sale una puesta por día. Los días anotados antes de separar outfits no traen esa lista y cuentan como uno solo.
-export const outfitsDe = uso => uso?.outfits ?? (uso ? [{ prendas: uso.prendas }] : []);
+// de ahí sale una puesta por día. Los días anotados antes de separar outfits no traen esa lista.
+export const outfitsDe = (uso, closet) => (uso?.outfits ?? (uso ? [{ prendas: uso.prendas }] : [])).flatMap(o => separar(o, closet));
+
+// Antes, al sumar un outfit sus prendas quedaban detrás de las del anterior, siempre de arriba a los pies: al volver a una
+// prenda de arriba empieza otro. Solo se separa si todos salen completos; si no, no hay cómo saberlo y queda junto.
+function separar(o, closet) {
+  const grupos = [[]], lugar = id => { const l = TIPOS[closet.find(p => p.id === id)?.tipo]?.lugar; return l === 'capa' ? 'arriba' : l; };
+  const orden = ['arriba', 'abajo', 'pies'];
+  let antes = 0;
+  for (const id of o.prendas) {
+    const n = orden.indexOf(lugar(id));
+    if (n < 0) return [o];
+    if (n < antes) grupos.push([]);
+    grupos.at(-1).push(id); antes = n;
+  }
+  const completo = g => { const [a, b, c] = orden.map(l => g.filter(id => lugar(id) === l).length); return a > 0 && a < 3 && b === 1 && c === 1; };
+  return grupos.length > 1 && grupos.every(completo) ? grupos.map(prendas => ({ ...o, prendas })) : [o];
+}
 export function registroDe(fecha, outfits) {
   const con = outfits.filter(o => o.prendas.length);
   return { fecha, prendas: [...new Set(con.flatMap(o => o.prendas))], outfits: con };
