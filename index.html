@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<!-- Solo se permite hablar con el servicio del clima: las fotos no pueden salir de aquí. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; connect-src 'self' data: blob: https://api.open-meteo.com; object-src 'none'; base-uri 'none'">
+<!-- Solo se permite hablar con el servicio del clima y, en la app, con GitHub para buscar versiones: las fotos no pueden salir de aquí. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; connect-src 'self' data: blob: https://api.open-meteo.com https://api.github.com; object-src 'none'; base-uri 'none'">
 <meta name="description" content="Tu ropa, qué ponerte hoy y qué usaste cada día.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Clóset">

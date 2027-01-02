@@ -1,4 +1,5 @@
 import * as db from './db.js';
+import { NATIVO, escuchar, guardarCopia, llamar, publicada } from './nativo.js';
 import {
   COLORES, LUGARES, NOMBRE_LUGAR, PATRONES, TIPOS, activas, alternativas, apartada, armar, busquedaPinterest, cambiar, claveDe, complementos, completaEl, descansaHasta,
   describir, fechaLocal, fechasDe, lab, limpia, nombreColor, outfitsDe, piezasDe, puestas, registroDe, repartir, replicar, usosMax, usosSinLavar,
@@ -124,6 +125,20 @@ async function cargar() {
     const lista = completaEl(replicar(r, ctx())) ?? hoy();
     if (r.lista !== lista && !(r.lista <= hoy() && lista <= hoy())) { Object.assign(r, { lista, notificada: false }); await db.poner('refs', r); }
   }
+  if (NATIVO) compartirDia().catch(console.error);
+}
+// El outfit de hoy, en pequeño, para la app Resumen diario; y las fechas de las referencias que esperan, para avisar con la app cerrada.
+async function compartirDia() {
+  llamar('Closet', 'referencias', { fechas: JSON.stringify(Object.fromEntries(e.refs.filter(r => r.avisar).map(r => [r.id, r.lista]))) });
+  const puesto = outfitsDia(hoy()).at(-1)?.prendas.map(x => x.id ? x : buscar(x)).filter(Boolean) ?? [];
+  const prendas = await Promise.all(puesto.map(async p => ({ nombre: describir(p), lugar: TIPOS[p.tipo]?.lugar, foto: await aTexto(await miniatura(p.foto)) })));
+  await llamar('Closet', 'compartirDia', { texto: JSON.stringify({ fecha: hoy(), prendas }) });
+}
+async function miniatura(foto) {
+  const i = await createImageBitmap(foto), k = Math.min(1, 240 / Math.max(i.width, i.height));
+  const c = new OffscreenCanvas(Math.max(1, Math.round(i.width * k)), Math.max(1, Math.round(i.height * k)));
+  c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); i.close();
+  return c.convertToBlob({ type: 'image/webp', quality: .8 });
 }
 async function cambio() { await cargar(); e.outfits = null; e.vistos.clear(); pintar(); }
 const buscar = id => e.prendas.find(p => p.id === id);
@@ -860,6 +875,11 @@ function verRef(ref) {
 }
 
 async function recibirCompartido() {
+  if (NATIVO) return escuchar('Closet', 'compartido', intentar(async ({ imagen }) => {
+    document.querySelectorAll('dialog[open]').forEach(d => d.close());
+    e.tab = 'refs'; pintar();
+    imagen ? nuevaRef(await (await fetch(imagen)).blob()) : faltaImagen();
+  }));
   const q = new URLSearchParams(location.search).get('compartido');
   if (!q) return;
   history.replaceState(null, '', location.pathname);
@@ -868,6 +888,9 @@ async function recibirCompartido() {
     const c = await caches.open('closet-compartido'), clave = new URL('compartido', location.href).href, r = await c.match(clave);
     if (r) { await c.delete(clave); return nuevaRef(await r.blob()); }
   }
+  faltaImagen();
+}
+function faltaImagen() {
   const s = hoja('Falta la imagen', { corto: true });
   s.poner(h('p', {}, 'Pinterest mandó solo el enlace, sin la foto. En el pin, descarga la imagen o toma una captura, y elígela aquí.'), boton('Elegir la imagen', () => elegirArchivo(f => { s.cerrar(); nuevaRef(f); }), 'fuerte ancho'));
 }
@@ -894,21 +917,47 @@ async function verTiempo() {
 
 // Devuelve el número de la versión publicada si es más nueva que la abierta, o null.
 async function versionNueva() {
+  if (NATIVO) { const n = await publicada(); return n > VERSION ? n : null; }
   const r = await fetch('version.js', { cache: 'no-store', signal: AbortSignal.timeout(10000) }).catch(() => { throw new Error('revisa tu conexión e intenta de nuevo.'); });
   if (!r.ok) throw new Error('la página no respondió. Intenta más tarde.');
   const n = +(await r.text()).match(/VERSION = (\d+)/)[1];
   return n > VERSION ? n : null;
 }
 const actualizar = intentar(async () => {
+  if (NATIVO) return descargarVersion();
   avisar('Actualizando…', null);
   await (await navigator.serviceWorker?.getRegistration())?.update();
   location.reload();
 });
+// En la app: descarga el APK con su avance y abre el instalador de Android.
+async function descargarVersion() {
+  const n = await versionNueva();
+  if (!n) return avisar(`Ya tienes la última versión (${VERSION}).`);
+  const version = `1.0.${n}`, s = hoja('Actualizar Clóset', { corto: true });
+  const texto = h('p', { role: 'status' }, 'Se descarga aquí mismo y Android te pide confirmar. Tu ropa y tu calendario se conservan.'), barra = h('progress', { max: '100', value: '0', 'aria-label': 'Descarga' });
+  const instalar = async () => {
+    const { estado } = await llamar('Actualizar', 'instalar', { version });
+    texto.textContent = estado === 'permiso' ? 'Activa «Permitir de esta fuente» para Clóset y vuelve a tocar Instalar.' : 'Si Play Protect avisa, elige Más detalles y luego Instalar de todas formas. No desinstales Clóset: se borraría tu ropa.';
+  };
+  const bInstalar = boton('Instalar', intentar(instalar), 'fuerte ancho');
+  const bBajar = boton('Descargar e instalar', async () => {
+    s.poner(texto, barra); texto.textContent = 'Descargando…'; alBajar = p => { barra.value = p; texto.textContent = `Descargando ${p} %`; };
+    try { await llamar('Actualizar', 'descargar', { version }); } catch { texto.textContent = 'La descarga se cortó. Revisa tu conexión e intenta de nuevo.'; return s.poner(texto, bBajar); }
+    s.poner(texto, bInstalar);
+    intentar(instalar)();
+  }, 'fuerte ancho');
+  s.poner(texto, (await llamar('Actualizar', 'instalador')).version === version ? bInstalar : bBajar);
+}
+let alBajar = () => {};
+let revisada = 0;
 async function revisarVersion() {
+  if (NATIVO && Date.now() - revisada < 36e5) return; // GitHub limita las consultas por hora
+  revisada = Date.now();
   if (await versionNueva().catch(() => null) && !e.hayNueva) { e.hayNueva = true; if (e.tab === 'hoy') pintar(); }
 }
 // Pide permiso para avisar con la app cerrada. Solo funciona con la app instalada y Chrome decide la hora.
 async function activarAviso() {
+  if (NATIVO) return (await llamar('Closet', 'permitirAvisos')).ok;
   if (!('Notification' in window) || await Notification.requestPermission() !== 'granted') return false;
   try { await (await navigator.serviceWorker.ready).periodicSync.register('version', { minInterval: 864e5 }); return true; } catch { return false; }
 }
@@ -934,6 +983,7 @@ const exportar = intentar(async ev => {
 async function crearCopia(alAvanzar) {
   const conFoto = xs => Promise.all(xs.map(async x => { const foto = await aTexto(x.foto); alAvanzar(); return { ...x, foto }; }));
   const datos = { app: 'closet', version: 1, prendas: await conFoto(e.prendas), usos: e.usos, refs: await conFoto(e.refs) };
+  if (NATIVO) { await guardarCopia(`closet-${hoy()}.json`, JSON.stringify(datos)); return avisar('Copia creada en Descargas.'); }
   const u = URL.createObjectURL(new Blob([JSON.stringify(datos)], { type: 'application/json' }));
   h('a', { href: u, download: `closet-${hoy()}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(u), 60000);
@@ -960,7 +1010,7 @@ function ajustes() {
   s.poner(
     chips('Apariencia', [['auto', 'Como el celular'], ['claro', 'Clara'], ['oscuro', 'Oscura']], localStorage.tema ?? 'auto', v => { localStorage.tema = v; aplicarTema(); }),
     chips('Sonidos', [['si', 'Con sonido'], ['no', 'En silencio']], localStorage.sonido ?? 'si', v => { localStorage.sonido = v; sonido('listo'); }),
-    h('section', { class: 'pila' }, h('h3', {}, 'Copia de seguridad'), h('p', {}, 'Tu clóset vive solo en este celular. Si borras los datos de Chrome, se pierde. Guarda una copia de vez en cuando.'), boton('Guardar una copia', exportar, 'fuerte ancho copia'), h('p', { class: 'nota', role: 'status' }), boton('Recuperar una copia', () => elegirCopia(), 'ancho')),
+    h('section', { class: 'pila' }, h('h3', {}, 'Copia de seguridad'), h('p', {}, `Tu clóset vive solo en este celular. ${NATIVO ? 'Si desinstalas la app' : 'Si borras los datos de Chrome'}, se pierde. Guarda una copia de vez en cuando.`), boton('Guardar una copia', exportar, 'fuerte ancho copia'), h('p', { class: 'nota', role: 'status' }), boton('Recuperar una copia', () => elegirCopia(), 'ancho')),
     h('section', { class: 'pila' }, h('h3', {}, 'Clima'), h('p', {}, 'Se consulta en Open-Meteo con tu ubicación redondeada a unos 11 km. Es lo único que sale del celular. Tus fotos no se envían a nadie.'), boton('Actualizar mi ubicación', intentar(async () => { await pedirUbicacion(); avisar('Ubicación actualizada.'); }), 'ancho')),
     h('section', { class: 'pila' }, h('h3', {}, 'Actualizaciones'), h('p', {}, `Tienes la versión ${VERSION}. Si aceptas las notificaciones, te aviso cuando salga otra.`), boton('Buscar actualización', buscarVersion, 'ancho')));
 }
@@ -972,12 +1022,22 @@ function elegirCopia() {
 
 // ---------- Arranque ----------
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(console.error);
+if (!NATIVO && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(console.error);
 navigator.storage?.persist?.();
 aplicarTema();
 await cargar();
 pintar();
 recibirCompartido().catch(console.error);
+if (NATIVO) {
+  escuchar('Actualizar', 'progreso', ({ p }) => alBajar(p));
+  escuchar('Actualizar', 'abrir', () => actualizar());
+  // El botón Atrás de Android (MainActivity.java): true si aquí había algo que cerrar.
+  window.atras = () => {
+    const d = [...document.querySelectorAll('dialog[open]')].at(-1);
+    if (d) d.close(); else if (e.tab !== 'hoy') { e.tab = 'hoy'; pintar(); } else return false;
+    return true;
+  };
+}
 verTiempo().catch(console.error);
 revisarVersion();
 let dia = hoy();

@@ -1,0 +1,55 @@
+name: APK
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_FILE: ${{ github.workspace }}/firma.jks
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: node --test reglas.test.js
+      # Cada número de version.js se publica una sola vez.
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(sed -n 's/.*VERSION = \([0-9]*\).*/\1/p' version.js)
+          echo "VERSION_CODE=$n" >> "$GITHUB_ENV"
+          if gh release view "v1.0.$n" > /dev/null 2>&1; then echo "::notice::La versión $n ya está publicada."; else echo "nueva=si" >> "$GITHUB_OUTPUT"; fi
+      - name: Preparar la llave de firma
+        if: steps.version.outputs.nueva
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Faltan los secretos KEYSTORE_BASE64 y KEYSTORE_PASSWORD."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+      - uses: actions/setup-java@v6
+        if: steps.version.outputs.nueva
+        with: { distribution: temurin, java-version: 21 }
+      - name: Compilar
+        if: steps.version.outputs.nueva
+        working-directory: apk
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: npm ci && npm run sync && cd android && bash gradlew assembleRelease --no-daemon
+      - name: Publicar en Releases
+        if: steps.version.outputs.nueva
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp apk/android/app/build/outputs/apk/release/app-release.apk closet.apk
+          gh release create "v1.0.$VERSION_CODE" closet.apk --target "$GITHUB_SHA" --title "Clóset 1.0.$VERSION_CODE" --notes "Descarga closet.apk en tu celular y ábrelo."

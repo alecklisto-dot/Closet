@@ -1,0 +1,6 @@
+{
+  "appId": "app.closet.mimimi",
+  "appName": "Clóset",
+  "webDir": "www",
+  "plugins": { "SystemBars": { "initialViewportFitValueHint": "cover" } }
+}

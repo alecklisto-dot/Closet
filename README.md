@@ -30,6 +30,10 @@ No pide cuenta. Las fotos y el recorte se quedan en tu celular. Solo sale tu ubi
 
 Las versiones nuevas llegan solas. También puedes buscarlas en **Ajustes**.
 
+### Como app de Android
+
+También está como APK en [Releases](https://github.com/alecklisto-dot/Closet/releases/latest/download/closet.apk), para Android 10 o superior. Recorta sin internet desde el primer día y se actualiza desde **Ajustes**. La página y la app guardan la ropa por separado: para pasarla, guarda una copia en una y recupérala en la otra.
+
 ## Conviene saber
 
 - Tu clóset vive solo en ese celular. Si borras los datos de Chrome, se pierde: guarda una copia desde **Ajustes**.
@@ -44,6 +48,6 @@ python -m http.server 8123
 node --test reglas.test.js
 ```
 
-Las reglas están en `reglas.js`, las pantallas en `app.js`, el recorte en `recorte.worker.js` y el guardado en `db.js`. Para publicar, sube el número en `version.js` y haz push a `main`.
+Las reglas están en `reglas.js`, las pantallas en `app.js`, el recorte en `recorte.worker.js` y el guardado en `db.js`. Lo que solo existe en la app de Android está en `nativo.js` y en `apk/`. Para publicar las dos, sube el número en `version.js` y haz push a `main`: GitHub Actions firma el APK con los secretos `KEYSTORE_BASE64` y `KEYSTORE_PASSWORD`.
 
 El recorte usa [ONNX Runtime](https://onnxruntime.ai) y un modelo de [U-2-Net](https://github.com/xuebinqin/U-2-Net). La letra es Familjen Grotesk. Sus licencias están junto a cada archivo.

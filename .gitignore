@@ -1,0 +1,7 @@
+apk/node_modules/
+apk/www/
+apk/android/app/src/main/assets/
+apk/android/capacitor-cordova-android-plugins/
+firma/
+*.jks
+*.apk
