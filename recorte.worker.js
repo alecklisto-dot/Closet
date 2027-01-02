@@ -1,8 +1,9 @@
 import * as ort from './vendor/ort.wasm.min.mjs';
-import { paleta } from './reglas.js';
+import { contraste, paleta } from './reglas.js';
 
 ort.env.wasm.wasmPaths = new URL('./vendor/', import.meta.url).href;
-ort.env.wasm.numThreads = 1; // un hosting gratuito no da las cabeceras que piden los hilos
+// Varios núcleos solo con la página aislada: lo logra sw.js desde la segunda vez que se abre. En el APK no hay sw.js y queda en uno.
+ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency) : 1;
 const LADO = 320, N = LADO * LADO, MAX = 1000;
 let sesion;
 
@@ -43,11 +44,12 @@ function conAire(c) {
   return { g, mx, my, w, h };
 }
 
-// Probabilidad de prenda (0 a 1) en 320x320 para el trozo [x, y, w, h] de la foto, que puede salirse de ella.
-async function inferir(s, { g, mx, my }, [bx, by, bw, bh]) {
+// Probabilidad de prenda (0 a 1) en 320x320 para el trozo [x, y, w, h] de la foto, que puede salirse de ella. tono: lo que da contraste().
+async function inferir(s, { g, mx, my }, [bx, by, bw, bh], tono) {
   const [, x] = lienzo(LADO, LADO);
   x.drawImage(g, bx + mx, by + my, bw, bh, 0, 0, LADO, LADO);
   const d = x.getImageData(0, 0, LADO, LADO).data;
+  if (tono) for (let i = 0; i < d.length; i++) if (i % 4 < 3) d[i] = 128 + (d[i] - tono.medio[i % 4]) * tono.k; // d recorta solo a 0-255
   let max = 1;
   for (let i = 0; i < d.length; i++) if (i % 4 < 3 && d[i] > max) max = d[i];
   const t = new Float32Array(N * 3), media = [.485, .456, .406], desv = [.229, .224, .225];
@@ -55,7 +57,9 @@ async function inferir(s, { g, mx, my }, [bx, by, bw, bh]) {
   const y = (await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', t, [1, 3, LADO, LADO]) }))[s.outputNames[0]].data;
   let lo = Infinity, hi = -Infinity;
   for (let i = 0; i < N; i++) { lo = Math.min(lo, y[i]); hi = Math.max(hi, y[i]); }
-  return Float32Array.from({ length: N }, (_, i) => (y[i] - lo) / (hi - lo || 1));
+  const r = new Float32Array(N);
+  for (let i = 0; i < N; i++) r[i] = (y[i] - lo) / (hi - lo || 1);
+  return r;
 }
 
 // ¿Encontró algo en el centro de la foto? Si no, el modelo se perdió.
@@ -78,8 +82,9 @@ function dibujarMascara(x, y, [bx, by, bw, bh]) {
 function mascara(w, h, y, caja) {
   const [, x] = lienzo(w, h);
   dibujarMascara(x, y, caja);
-  const d = x.getImageData(0, 0, w, h).data;
-  return Float32Array.from({ length: w * h }, (_, i) => d[i * 4 + 3] / 255);
+  const d = x.getImageData(0, 0, w, h).data, r = new Float32Array(w * h);
+  for (let i = 0; i < r.length; i++) r[i] = d[i * 4 + 3] / 255;
+  return r;
 }
 
 // Agrupa las celdas que cumplen la condición. Devuelve la etiqueta de cada una, el tamaño y si toca el borde.
@@ -129,7 +134,10 @@ function arreglar(a, w, h) {
   return a;
 }
 
-onmessage = async ({ data: { id, foto } }) => {
+const abrirModelo = () => sesion ??= cargarModelo().catch(err => { sesion = null; throw err; });
+
+onmessage = async ({ data: { id, foto, calentar } }) => {
+  if (calentar) return abrirModelo().catch(() => {}); // si falla, se reintenta y se avisa al llegar la foto
   try {
     const img = await createImageBitmap(foto, { imageOrientation: 'from-image' });
     const e = Math.min(1, MAX / Math.max(img.width, img.height));
@@ -138,8 +146,7 @@ onmessage = async ({ data: { id, foto } }) => {
     const enviarEntera = async () => postMessage({ id, entera: await c.convertToBlob({ type: 'image/webp', quality: .85 }) });
     await enviarEntera(); // va primero: si el recorte falla, la foto no se pierde
 
-    sesion ??= cargarModelo().catch(err => { sesion = null; throw err; });
-    const s = await sesion;
+    const s = await abrirModelo();
     postMessage({ id, recortando: true });
 
     // Primera pasada. Si no ve nada en el centro, prueba con aire alrededor y con la foto girada.
@@ -167,18 +174,27 @@ onmessage = async ({ data: { id, foto } }) => {
     if (x1 <= x0) throw new Error('No se encontró una prenda en la foto');
     x0 -= w * .08; y0 -= h * .08; x1 += w * .08; y1 += h * .08;
     if (!caja[0]) { x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(w, x1); y1 = Math.min(h, y1); }
-    const cerca = [x0, y0, x1 - x0, y1 - y0], b = mascara(w, h, await inferir(s, p, cerca), cerca);
+    const cerca = [x0, y0, x1 - x0, y1 - y0];
+    const im = c.getContext('2d').getImageData(0, 0, w, h), px = [], paso = Math.max(1, Math.floor(w * h / 20000));
+    const prenda = [], fondo = [];
+    for (let i = 0; i < a.length; i += paso) {
+      const px = i % w, py = i / w | 0;
+      if (px < x0 || px > x1 || py < y0 || py > y1) continue;
+      if (a[i] > .8) prenda.push([...im.data.subarray(i * 4, i * 4 + 3)]); else if (a[i] < .1) fondo.push([...im.data.subarray(i * 4, i * 4 + 3)]);
+    }
+    const tono = contraste(prenda, fondo), parecidos = tono.k > 1.5;
+    const b = mascara(w, h, await inferir(s, p, cerca, parecidos && tono), cerca);
     let ambos = 0, alguno = 0;
     for (let i = 0; i < a.length; i++) { const p = a[i] > .5, q = b[i] > .5; ambos += p && q; alguno += p || q; }
     // Si las dos pasadas no se parecen, la de cerca se perdió y vale la primera.
     const deAcuerdo = ambos / alguno > .7;
     for (let i = 0; i < a.length; i++) {
-      const v = deAcuerdo ? Math.max(b[i], (a[i] + b[i]) / 2) : a[i];
+      const media = (a[i] + b[i]) / 2; // con prenda y fondo parecidos, lo que solo ve una pasada suele ser fondo
+      const v = !deAcuerdo ? a[i] : parecidos ? media : Math.max(b[i], media);
       a[i] = Math.min(1, Math.max(0, (v - .3) / .4));
     }
     arreglar(a, w, h);
 
-    const im = c.getContext('2d').getImageData(0, 0, w, h), px = [], paso = Math.max(1, Math.floor(w * h / 20000));
     x0 = w; y0 = h; x1 = 0; y1 = 0;
     for (let i = 0; i < a.length; i++) {
       im.data[i * 4 + 3] = a[i] * 255;

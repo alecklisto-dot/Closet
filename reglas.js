@@ -211,6 +211,17 @@ export function paleta(px, k = 3) {
     .filter(c => c.peso > 0).sort((a, b) => b.peso - a.peso);
 }
 
+// Cuánto separar los tonos de la prenda y de su fondo, [[r,g,b], …] cada uno, para que el modelo los distinga: gris sobre gris
+// sube hasta 4 veces; con colores ya distintos, o un fondo estampado que se saturaría, k queda en 1.
+export function contraste(prenda, fondo) {
+  if (!prenda.length || !fondo.length) return { k: 1, medio: [128, 128, 128] };
+  const mitad = (xs, c) => xs.map(x => x[c]).sort((a, b) => a - b)[xs.length >> 1];
+  const a = [0, 1, 2].map(c => mitad(prenda, c)), b = [0, 1, 2].map(c => mitad(fondo, c)), medio = a.map((v, c) => (v + b[c]) / 2);
+  const lejos = [...prenda, ...fondo].map(x => Math.max(...x.map((v, c) => Math.abs(v - medio[c])))).sort((x, y) => x - y);
+  const separa = 60 / Math.max(1, ...a.map((v, c) => Math.abs(v - b[c]))), cabe = 127 / Math.max(1, lejos[Math.floor(lejos.length * .95)]);
+  return { k: Math.min(4, Math.max(1, Math.min(separa, cabe))), medio };
+}
+
 // ---------- Outfits ----------
 
 // "camiseta blanca", "botas negras": los colores compuestos ("gris oscuro") no cambian.
@@ -225,7 +236,8 @@ export function describir(p) {
 }
 const sirveOcasion = (p, ocasion) => p.ocasion === ocasion || (ocasion === 'deporte' ? p.ocasion !== 'formal' && !!TIPOS[p.tipo].deporte : p.ocasion === 'ambas');
 // En Deporte va primero la ropa deportiva; la normal solo completa.
-const gusto = (ps, ocasion) => ocasion === 'deporte' ? .5 * ps.filter(p => TIPOS[p.tipo].deporte === 2 || p.ocasion === 'deporte').length / ps.length : 0;
+const esDeportiva = p => TIPOS[p.tipo].deporte === 2 || p.ocasion === 'deporte';
+const gusto = (ps, ocasion) => ocasion === 'deporte' ? .5 * ps.filter(esDeportiva).length / ps.length : 0;
 const sirveClima = (p, clima) => p.clima === 'cualquiera' || clima === 'templado' || p.clima === clima;
 export const activas = closet => closet.filter(p => !p.archivada && !p.pendiente);
 // Las que hoy no se pueden sugerir: la marca de "no disponible" guarda la fecha y al día siguiente ya no cuenta.
@@ -265,10 +277,12 @@ export function repartir(piezas) {
   return r;
 }
 
+// armar() lo deja hecho (reparto) porque compara cada referencia cientos de veces.
+const repartoDe = ref => ref.reparto ?? repartir(ref.piezas);
 function mejorRef(piezas, refs) {
   let mejor = null, valor = 0;
   for (const ref of refs) {
-    const r = repartir(ref.piezas), lugares = Object.keys(r);
+    const r = repartoDe(ref), lugares = Object.keys(r);
     if (!lugares.length) continue;
     const v = lugares.reduce((s, l) => s + (piezas[l] ? parecido(r[l], piezas[l]) : 0), 0) / lugares.length;
     if (v > valor) { valor = v; mejor = ref; }
@@ -276,6 +290,8 @@ function mejorRef(piezas, refs) {
   return { ref: mejor, valor };
 }
 
+// La ropa de deporte abajo no va con camisa ni zapatos de vestir, aunque el color cuadre.
+const chocaDeporte = (arriba, capa, abajo, pies) => ['pantaloneta', 'sudadera'].includes(abajo?.tipo) && (arriba?.tipo === 'camisa' || capa?.tipo === 'camisa' || ['formales', 'botas'].includes(pies?.tipo));
 const PESOS = { 'arriba-abajo': .5, 'arriba-pies': .2, 'abajo-pies': .3, 'capa-arriba': .3, 'capa-abajo': .3, 'capa-pies': .1 };
 function puntajeColor(piezas) {
   let s = 0, t = 0;
@@ -283,15 +299,13 @@ function puntajeColor(piezas) {
     const [a, b] = par.split('-').map(l => piezas[l]);
     if (a && b) { s += w * armonia(a, b); t += w; }
   }
-  // La ropa de deporte abajo no va con camisa ni zapatos de vestir, aunque el color cuadre.
-  const deporte = ['pantaloneta', 'sudadera'].includes(piezas.abajo?.tipo) && ([piezas.arriba?.tipo, piezas.capa?.tipo].includes('camisa') || ['formales', 'botas'].includes(piezas.pies?.tipo));
-  return (t ? s / t : .5) - (deporte ? .25 : 0);
+  return (t ? s / t : .5) - (chocaDeporte(piezas.arriba, piezas.capa, piezas.abajo, piezas.pies) ? .25 : 0);
 }
 
 // Un choque de color se perdona si esas dos prendas se parecen a las de una misma referencia guardada.
 function choques(piezas, refs) {
   const hay = Object.keys(PESOS).map(k => k.split('-')).filter(([a, b]) => piezas[a] && piezas[b] && relacion(piezas[a], piezas[b]).clase === 'choque');
-  const enRef = par => refs.some(ref => { const r = repartir(ref.piezas); return par.every(l => r[l] && parecido(r[l], piezas[l]) > .8); });
+  const enRef = par => refs.some(ref => { const r = repartoDe(ref); return par.every(l => r[l] && parecido(r[l], piezas[l]) > .8); });
   return { hay: hay.length > 0, sinRef: hay.some(par => !enRef(par)) };
 }
 
@@ -358,20 +372,35 @@ export function armar({ closet, usos, hoy, ocasion, clima, refs = [], fija = nul
     if (!frescura.has(p.id)) { const u = fechasDe(p.id, usos, hoy).at(-1); frescura.set(p.id, u ? Math.min(diasEntre(u, hoy), 30) / 30 : 1); }
     return frescura.get(p.id);
   };
-  const pedidas = refs.map(r => repartir(r.piezas)), afines = new Map();
+  refs = refs.map(r => ({ ...r, reparto: repartir(r.piezas) }));
+  const pedidas = refs.map(r => r.reparto), afines = new Map();
   const afin = (l, p) => {
     if (!afines.has(p.id)) afines.set(p.id, Math.max(0, ...pedidas.filter(r => r[l]).map(r => parecido(r[l], p))));
     return afines.get(p.id);
   };
   const o = l => op[l].length ? op[l] : [null];
-  let todos = [];
-  for (const arriba of o('arriba')) for (const abajo of o('abajo')) for (const pies of o('pies')) {
-    const piezas = { arriba, abajo, pies };
-    const f = Object.values(piezas).filter(Boolean);
-    const v = puntajeColor(piezas) + gusto(f, ocasion) + .08 * f.reduce((s, p) => s + fresco(p), 0) / f.length;
-    todos.push({ piezas, v, previo: v + .8 * Object.entries(piezas).reduce((s, [l, p]) => s + (p ? afin(l, p) : 0), 0) / f.length });
+  const [as, bs, cs] = ['arriba', 'abajo', 'pies'].map(o), cuantas = 3 - falta.length;
+  // Con 100 prendas hay decenas de miles de combinaciones: cada pareja se puntúa una vez y aquí solo se suman números.
+  const tabla = (xs, ys, l1, l2) => xs.map(p => ys.map(q => p && q ? PESOS[`${l1}-${l2}`] * armonia(p, q) : 0));
+  const ab = tabla(as, bs, 'arriba', 'abajo'), ac = tabla(as, cs, 'arriba', 'pies'), bc = tabla(bs, cs, 'abajo', 'pies');
+  const peso = (as[0] && bs[0] ? PESOS['arriba-abajo'] : 0) + (as[0] && cs[0] ? PESOS['arriba-pies'] : 0) + (bs[0] && cs[0] ? PESOS['abajo-pies'] : 0);
+  const deportiva = p => ocasion === 'deporte' && p && esDeportiva(p) ? 1 : 0;
+  const extra = (xs, l) => xs.map(p => ({ fresco: p ? fresco(p) : 0, afin: p ? afin(l, p) : 0, deporte: deportiva(p) }));
+  const ea = extra(as, 'arriba'), eb = extra(bs, 'abajo'), ec = extra(cs, 'pies');
+  const vs = new Float64Array(as.length * bs.length * cs.length), previos = new Float64Array(vs.length);
+  let n3 = 0;
+  for (let i = 0; i < as.length; i++) for (let j = 0; j < bs.length; j++) for (let k = 0; k < cs.length; k++, n3++) {
+    const color = (peso ? (ab[i][j] + ac[i][k] + bc[j][k]) / peso : .5) - (chocaDeporte(as[i], null, bs[j], cs[k]) ? .25 : 0);
+    vs[n3] = color + .5 * (ea[i].deporte + eb[j].deporte + ec[k].deporte) / cuantas + .08 * (ea[i].fresco + eb[j].fresco + ec[k].fresco) / cuantas;
+    previos[n3] = vs[n3] + .8 * (ea[i].afin + eb[j].afin + ec[k].afin) / cuantas;
   }
   // Comparar con cada referencia cuesta más: solo sobre los mejores por color y parecido prenda a prenda.
+  const corte = vs.length > 600 ? previos.slice().sort()[vs.length - 600] : -Infinity;
+  let todos = [];
+  for (let i = 0; i < vs.length; i++) if (previos[i] >= corte) {
+    const k = i % cs.length, j = (i - k) / cs.length % bs.length;
+    todos.push({ piezas: { arriba: as[Math.floor(i / (bs.length * cs.length))], abajo: bs[j], pies: cs[k] }, v: vs[i], previo: previos[i] });
+  }
   todos = todos.sort((a, b) => b.previo - a.previo).slice(0, 600);
 
   // Camisa abierta sobre camiseta: otra opción más. El +.05, con el descuento al elegir, deja cerca de una por tanda.

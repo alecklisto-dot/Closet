@@ -1,7 +1,7 @@
 // Correr con: node --test app/reglas.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TIPOS, alternativas, armar, armonia, cambiar, claveDe, complementos, completaEl, descansaHasta, describir, explicar, fechaLocal, limpia as marcarLimpia, nombreColor, outfitsDe, paleta, puestas, registroDe, replicar, sumarDias, usosSinLavar } from './reglas.js';
+import { TIPOS, alternativas, armar, armonia, cambiar, claveDe, complementos, completaEl, contraste, descansaHasta, describir, explicar, fechaLocal, limpia as marcarLimpia, nombreColor, outfitsDe, paleta, puestas, registroDe, replicar, sumarDias, usosSinLavar } from './reglas.js';
 
 const P = (id, tipo, hex, extra = {}) => ({ id, tipo, colores: [hex], corte: 'normal', estampado: false, ocasion: 'casual', clima: 'cualquiera', ...extra });
 const usosDe = (id, ...fechas) => fechas.map(fecha => ({ fecha, prendas: [id] }));
@@ -328,4 +328,25 @@ test('deporte: primero lo deportivo, lo normal completa y no se cuela en casual'
   assert.deepEqual(r[0].complementos.map(x => x.que), ['Camisetilla', 'Medias']);
   assert.ok(armar({ ...base, closet: c, n: 99 }).outfits.every(o => o.piezas.abajo.id !== 'pant'));
   assert.ok(armar({ ...base, closet: [closet[0], jog, closet[8]], ocasion: 'deporte' }).outfits.length, 'sin ropa deportiva también arma');
+});
+
+test('el contraste sube solo cuando prenda y fondo se parecen', () => {
+  const tela = (v, ancho) => Array.from({ length: 100 }, (_, i) => [v, v, v].map(x => x + (i % 5 - 2) * ancho));
+  assert.ok(contraste(tela(150, 4), tela(140, 4)).k > 3, 'gris sobre gris');
+  assert.equal(contraste(tela(220, 4), tela(60, 4)).k, 1, 'blanco sobre oscuro');
+  assert.ok(contraste(tela(130, 4), tela(128, 60)).k < 1.5, 'una sábana estampada se saturaría');
+  assert.equal(contraste([], tela(60, 4)).k, 1, 'sin muestras no cambia nada');
+});
+
+test('armar da lo mismo con muchas prendas que puntuando cada combinación', () => {
+  // Las mejores de un clóset grande siguen saliendo cuando el clóset se reduce justo a ellas.
+  const cols = ['#161616', '#f7f7f5', '#2456ad', '#c4202b', '#347c47', '#cdb28c', '#868686', '#6d4a30', '#1d2a4a', '#9cc3e4'];
+  const closet = ['camiseta', 'jean', 'tenis'].flatMap(tipo => cols.map((c, i) => ({ id: tipo + i, tipo, colores: [c], ocasion: 'casual', clima: 'cualquiera' })));
+  const op = { closet, usos: [], hoy: '2027-01-02', ocasion: 'casual', clima: 'calor', n: 1 };
+  const [mejor] = armar(op).outfits, suyas = Object.values(mejor.piezas);
+  assert.equal(claveDe(armar({ ...op, closet: suyas }).outfits[0]), claveDe(mejor));
+  const v = o => armonia(o.arriba, o.abajo) * .5 + armonia(o.arriba, o.pies) * .2 + armonia(o.abajo, o.pies) * .3;
+  const de = t => closet.filter(p => p.tipo === t);
+  const tope = Math.max(...de('camiseta').flatMap(arriba => de('jean').flatMap(abajo => de('tenis').map(pies => v({ arriba, abajo, pies })))));
+  assert.ok(Math.abs(v(mejor.piezas) - tope) < 1e-9);
 });

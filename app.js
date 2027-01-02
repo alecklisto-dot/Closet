@@ -521,13 +521,24 @@ function elegirArchivo(listo, camara = false) {
 function nuevaPrenda(prenda = null) {
   const s = hoja(prenda ? 'Cambiar la foto' : 'Registrar una prenda', { corto: true });
   const ir = f => { s.cerrar(); sonido('foto'); formPrenda(prenda, f); };
+  calentar().catch(console.error);
   s.poner(h('p', {}, 'Extiéndela sola, con buena luz, sin taparla con tu sombra. Deja espacio por los cuatro lados: si toca la orilla de la foto, el recorte la muerde.'),
     h('div', { class: 'pila' }, boton('Tomar foto', () => elegirArchivo(ir, true), 'fuerte ancho'), boton('Elegir de la galería', () => elegirArchivo(ir), 'ancho')));
 }
 
 let obrero, turno = 0;
+function abrirObrero() {
+  if (obrero) return obrero;
+  obrero = new Worker('recorte.worker.js', { type: 'module' });
+  obrero.addEventListener('error', () => obrero = null); // si falla al calentar, la foto abre otro
+  return obrero;
+}
+// Carga el modelo mientras tomas la foto. Si aún no está en el celular no lo baja: eso espera a que haya una foto.
+async function calentar() {
+  if (NATIVO || await self.caches?.match(new URL('modelos/silueta.onnx', location.href))) abrirObrero().postMessage({ calentar: true });
+}
 function recortar(foto, alAvanzar) {
-  obrero ??= new Worker('recorte.worker.js', { type: 'module' });
+  abrirObrero();
   const w = obrero, id = ++turno;
   return new Promise(si => {
     const r = {};
@@ -926,7 +937,12 @@ async function versionNueva() {
 const actualizar = intentar(async () => {
   if (NATIVO) return descargarVersion();
   avisar('Actualizando…', null);
-  await (await navigator.serviceWorker?.getRegistration())?.update();
+  const r = await (await navigator.serviceWorker?.getRegistration())?.update(), sw = r?.installing ?? r?.waiting;
+  // Recargar antes de que la copia nueva esté lista volvería a abrir la anterior.
+  if (sw) await new Promise((si, no) => {
+    const ver = () => sw.state === 'activated' ? si() : sw.state === 'redundant' && no(new Error('la descarga se cortó. Revisa tu conexión e intenta de nuevo.'));
+    sw.addEventListener('statechange', ver); ver();
+  });
   location.reload();
 });
 // En la app: descarga el APK con su avance y abre el instalador de Android.

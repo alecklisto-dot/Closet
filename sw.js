@@ -1,4 +1,4 @@
-// La app se busca primero en la red (para recibir mejoras) y, sin conexión, sale de la copia guardada.
+// La app abre de la copia guardada, sin esperar a la red. Las mejoras llegan al subir version.js: el navegador instala la copia nueva entera.
 // El modelo y su motor pesan 59 MB: van en otra caché y se bajan una sola vez.
 importScripts('version.js');
 const APP = `closet-app-v${self.VERSION}`, PESADO = 'closet-pesado-v1', COMPARTIDO = 'closet-compartido';
@@ -6,7 +6,12 @@ const ARCHIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'reglas.js', 'db.j
   'icono-192.png', 'icono-512.png', 'vendor/familjen-grotesk-latin-wght-normal.woff2'];
 const url = r => new URL(r, self.registration.scope).href;
 
-self.addEventListener('install', e => e.waitUntil(caches.open(APP).then(c => c.addAll(ARCHIVOS.map(a => new Request(url(a), { cache: 'reload' })))).then(() => self.skipWaiting())));
+self.addEventListener('install', e => e.waitUntil(caches.open(APP).then(c => Promise.all(ARCHIVOS.map(async a => {
+  // ?v= evita que la red de GitHub entregue, hasta 10 minutos después de publicar, un archivo de la versión anterior.
+  const r = await fetch(`${url(a)}?v=${self.VERSION}`, { cache: 'reload' });
+  if (!r.ok) throw new Error(`${a}: ${r.status}`);
+  await c.put(url(a), r);
+}))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil((async () => {
   // En GitHub Pages el almacenamiento se comparte con tus otras páginas: solo se borra lo de esta app.
   for (const k of await caches.keys()) if (k.startsWith('closet-') && ![APP, PESADO, COMPARTIDO].includes(k)) await caches.delete(k);
@@ -31,18 +36,15 @@ async function pesado(e) {
   return r;
 }
 
-async function red(req) {
-  const c = await caches.open(APP);
-  try {
-    // Pregunta siempre si cambió: GitHub Pages deja guardar 10 minutos y una actualización tardaría eso en verse.
-    const r = await fetch(req, { cache: 'no-cache' });
-    if (r.ok) await c.put(req.url.split('?')[0], r.clone());
-    return r;
-  } catch (err) {
-    const hay = await c.match(req.url.split('?')[0]);
-    if (hay) return hay;
-    throw err;
-  }
+const guardado = async req => await (await caches.open(APP)).match(req.url.split('?')[0]) ?? fetch(req);
+
+// Estas dos cabeceras dejan que el recorte use varios núcleos. GitHub Pages no las manda, así que se agregan aquí.
+async function aislar(respuesta) {
+  const r = await respuesta;
+  if (!r.ok || r.redirected) return r;
+  const headers = new Headers(r.headers);
+  headers.set('Cross-Origin-Opener-Policy', 'same-origin'); headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
+  return new Response(r.body, { status: r.status, statusText: r.statusText, headers });
 }
 
 // Con la app cerrada, Chrome despierta esto más o menos una vez al día, si la app está instalada.
@@ -78,5 +80,5 @@ self.addEventListener('fetch', e => {
   if (r.method === 'POST' && r.url === url('compartir')) return e.respondWith(compartir(r));
   if (r.method !== 'GET' || !r.url.startsWith(self.registration.scope)) return;
   if (r.cache === 'no-store') return; // buscar actualización: directo a la red, sin copia guardada
-  e.respondWith(/\/(modelos\/|vendor\/ort)/.test(r.url) ? pesado(e) : red(r));
+  e.respondWith(aislar(/\/(modelos\/|vendor\/ort)/.test(r.url) ? pesado(e) : guardado(r)));
 });
